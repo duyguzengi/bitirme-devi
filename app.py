@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 import streamlit as st
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from src.config import DEMO_DIR, PROJECT_ROOT, PipelineConfig
 from src.search.video_searcher import MultiCameraSearcher, VideoSource
@@ -35,7 +35,7 @@ def _bgr_to_rgb(img: np.ndarray) -> np.ndarray:
 def main() -> None:
     st.title("🎥 Kayıp Kişi Çoklu Kamera Video Arama & Rota Analizi")
     st.caption(
-        "MOG2 Hareket Kapısı + Gray World & CLAHE Renk Sabitliği + YOLOv11n & ByteTrack + HSV/LAB & Görsel Re-ID"
+        "MOG2 Hareket Kapısı + Gray World & CLAHE + YOLO11 & ByteTrack + ROI-zoom çanta tespiti + CLIP (Market-1501 ile eğitilmiş başlıklar) + HSV füzyonu"
     )
 
     with st.sidebar:
@@ -159,7 +159,7 @@ def main() -> None:
         motion_gate = st.checkbox("MOG2 Hareket Kapısı (Boş Kare Eleme)", value=True)
         color_constancy = st.checkbox("Gray World + LAB CLAHE Renk Sabitliği", value=True)
         cross_reid = st.checkbox("Kameralar Arası Re-ID Yayılımı", value=True)
-        min_score = st.slider("Minimum Eşleşme Skoru", 0.15, 0.85, 0.38, 0.05)
+        min_score = st.slider("Minimum Eşleşme Skoru", 0.05, 0.85, 0.30, 0.05)
 
         run_btn = st.button("🔍 Videoları Tara ve Ara", type="primary", use_container_width=True)
 
@@ -174,7 +174,11 @@ def main() -> None:
             color_constancy_enabled=color_constancy,
             reid_enabled=True,
         )
-        searcher = MultiCameraSearcher(cfg)
+        searcher = st.session_state.get("searcher")
+        if searcher is None or searcher.config != cfg:
+            with st.spinner("Modeller yükleniyor (YOLO + CLIP)..."):
+                searcher = MultiCameraSearcher(cfg)
+            st.session_state["searcher"] = searcher
         cache_key = (
             tuple(s.video_path for s in sources),
             sample_fps,
@@ -195,7 +199,7 @@ def main() -> None:
                     i / max(1, len(sources)),
                     text=f"Kamera {i + 1}/{len(sources)} taranıyor: {src.camera_name}",
                 )
-                tr_list, st_item = searcher.tracker.process_video(src.video_path, camera_name=src.camera_name)
+                tr_list, st_item = searcher.index_video(src)
                 stats.append(st_item)
                 for tr in tr_list:
                     indexed.append((src, tr))

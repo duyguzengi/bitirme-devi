@@ -171,9 +171,19 @@ class CLIPAttributeModel:
         data = np.load(PROBE_WEIGHTS, allow_pickle=False)
         groups = {k.split("__")[0] for k in data.files}
         return {
-            g: {"labels": [str(x) for x in data[f"{g}__labels"]], "W": data[f"{g}__W"], "b": data[f"{g}__b"]}
+            g: {
+                "labels": [str(x) for x in data[f"{g}__labels"]],
+                "W": data[f"{g}__W"],
+                "b": data[f"{g}__b"],
+                "alpha": float(data[f"{g}__alpha"][0]) if f"{g}__alpha" in data.files else None,
+            }
             for g in groups
         }
+
+    def fusion_alpha(self, group: str) -> Optional[float]:
+        """Egitimde dogrulama kimliklerinde secilen CLIP-probe / HSV fuzyon agirligi."""
+        probe = self._probes.get(group)
+        return None if probe is None else probe.get("alpha")  # type: ignore[return-value]
 
     @property
     def probe_groups(self) -> List[str]:

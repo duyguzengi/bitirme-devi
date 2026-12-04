@@ -11,9 +11,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.matching.clip_matcher import build_clip_prompt
+from src.config import PipelineConfig
+from src.matching.clip_attributes import letterbox_rgb
 from src.matching.color_analyzer import dominant_color, extract_person_regions, score_region_colors
-from src.matching.demographic_analyzer import analyze_demographics
 from src.matching.query_parser import parse_search_query
 from src.matching.reid_embedder import VisualReIDEmbedder
 from src.preprocessing.color_constancy import (
@@ -23,7 +23,8 @@ from src.preprocessing.color_constancy import (
     is_night_ir_frame,
 )
 from src.preprocessing.motion_gate import MotionGate
-from src.tracking.person_tracker import associate_bags_to_persons
+from src.search.video_searcher import score_track
+from src.tracking.person_tracker import TrackedPerson, associate_bags_to_persons
 
 
 class TestPreprocessing(unittest.TestCase):
@@ -120,12 +121,6 @@ class TestQueryAndMatching(unittest.TestCase):
         self.assertEqual(q3.age_group, "child")
         self.assertEqual(q3.bag_color, "blue")
 
-        blonde_person = np.full((200, 80, 3), (40, 40, 40), dtype=np.uint8)
-        blonde_person[5:38, 20:60] = (90, 210, 240)  # golden-blonde head ROI
-        demo = analyze_demographics(blonde_person, person_box_height=110, median_video_height=200.0)
-        self.assertGreater(demo["hair_tone"]["blonde"], demo["hair_tone"]["dark"])
-        self.assertGreater(demo["age_group"]["child"], 0.55)
-
     def test_segmentation_mask_excludes_background_and_clip_prompt(self) -> None:
         # Image is mostly green background, with a pure red foreground person mask in center
         img = np.full((64, 64, 3), (30, 200, 30), dtype=np.uint8)
@@ -137,12 +132,6 @@ class TestQueryAndMatching(unittest.TestCase):
         self.assertGreater(masked_scores["red"], 0.75)
         self.assertLess(masked_scores["green"], 0.25)
 
-        q = parse_search_query("kırmızı sırt çantalı sarışın kadın")
-        prompt = build_clip_prompt(q)
-        self.assertIn("blonde", prompt)
-        self.assertIn("woman", prompt)
-        self.assertIn("red backpack", prompt)
-
     def test_bag_person_association(self) -> None:
         persons = {1: (50, 40, 130, 240), 2: (300, 40, 380, 240)}
         bags = [
@@ -153,6 +142,48 @@ class TestQueryAndMatching(unittest.TestCase):
         self.assertIn(1, assigned)
         self.assertNotIn(2, assigned)
         self.assertEqual(assigned[1][0], "backpack")
+
+
+def _synthetic_track(upper_bgr, lower_bgr) -> TrackedPerson:
+    person = np.full((200, 90, 3), 128, dtype=np.uint8)
+    person[25:95, :] = upper_bgr
+    person[95:185, :] = lower_bgr
+    tr = TrackedPerson(track_id=1, camera_name="cam", video_path="x.mp4", start_sec=0.0, end_sec=2.0)
+    tr.total_observations = 3
+    tr.best_person_crop_raw = person
+    tr.best_person_crop_enhanced = person
+    tr.top_k_person_crops = [(1.0, person, None, person)]
+    return tr
+
+
+class TestScoring(unittest.TestCase):
+    def test_geometric_mean_rewards_full_match(self) -> None:
+        cfg = PipelineConfig(clip_enabled=False)
+        tr = _synthetic_track((25, 25, 30), (180, 75, 30))  # siyah ust, mavi alt
+        good = score_track(tr, parse_search_query("siyah ceketli, mavi pantolonlu"), None, cfg)
+        half = score_track(tr, parse_search_query("siyah ceketli, kırmızı pantolonlu"), None, cfg)
+        bad = score_track(tr, parse_search_query("beyaz ceketli, kırmızı pantolonlu"), None, cfg)
+        self.assertGreater(good.total_score, half.total_score)
+        self.assertGreater(half.total_score, bad.total_score)
+        self.assertEqual(good.detected_upper_color, "black")
+        self.assertEqual(good.detected_lower_color, "blue")
+
+    def test_night_ir_ignores_colors(self) -> None:
+        cfg = PipelineConfig(clip_enabled=False)
+        tr = _synthetic_track((25, 25, 30), (180, 75, 30))
+        tr.night_ir_frames = 3
+        m = score_track(tr, parse_search_query("kırmızı ceketli"), None, cfg)
+        self.assertNotIn("upper_color", m.score_breakdown)
+
+    def test_letterbox_keeps_whole_person(self) -> None:
+        tall = np.full((128, 64, 3), 255, dtype=np.uint8)
+        out = letterbox_rgb(tall, 224)
+        self.assertEqual(out.shape, (224, 224, 3))
+        # ust ve alt satirlar kisiye ait (beyaz) olmali -> bas/ayak kirpilmamis
+        self.assertEqual(int(out[0, 112, 0]), 255)
+        self.assertEqual(int(out[223, 112, 0]), 255)
+        # yanlar dolgu (gri) olmali
+        self.assertEqual(int(out[112, 0, 0]), 124)
 
 
 if __name__ == "__main__":

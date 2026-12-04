@@ -154,14 +154,16 @@ def main() -> None:
     results: Dict[str, object] = {"model": "CLIP ViT-B/32 (laion2b) zero-shot", "device": clip.device}
 
     # ---------------- fuzyon agirligini EGITIM bolumunde sec (kimlik basina 1 gorsel)
-    seen, tr_paths = set(), []
-    for p in sorted((MARKET / "bounding_box_train").glob("*.jpg")):
-        pid, _ = parse_name(p)
-        if pid in train_attr.index and pid not in seen:
-            seen.add(pid)
-            tr_paths.append(p)
+    all_tr = sorted(p for p in (MARKET / "bounding_box_train").glob("*.jpg") if parse_name(p)[0] in train_attr.index)
+    all_trF = cached_clip(clip, "train", all_tr)
+    seen, keep = set(), []
+    for i, p in enumerate(all_tr):
+        if parse_name(p)[0] not in seen:
+            seen.add(parse_name(p)[0])
+            keep.append(i)
+    tr_paths = [all_tr[i] for i in keep]
     tr_imgs = read_imgs(tr_paths)
-    trF = cached_clip(clip, "train1", tr_paths)
+    trF = all_trF[keep]
     best_alpha: Dict[str, float] = {}
     for region, vocab, col, grp in (("upper", UPPER_VOCAB, "upper_color", "upper_color"),
                                     ("lower", LOWER_VOCAB, "lower_color", "lower_color")):
@@ -209,6 +211,13 @@ def main() -> None:
         if cnn_preds:
             P = np.array([[p[cnn_key].get(c, 0.0) for c in vocab] for p in cnn_preds])
             row["old_cnn_pseudo_label"] = round(acc(P[ok], gi[ok]), 4)
+        probe = clip.probe_probs(qF, grp)
+        if probe is not None:
+            P = np.array([[r.get(c, 0.0) for c in vocab] for r in probe])
+            row["clip_linear_probe"] = round(acc(P[ok], gi[ok]), 4)
+            pa = clip.fusion_alpha(grp)
+            if pa is not None:
+                row[f"probe_hsv_fused_alpha_{round(pa, 2)}"] = round(acc((pa * P + (1 - pa) * H)[ok], gi[ok]), 4)
         A[col] = row
 
     def binary_row(gt: np.ndarray, p_yes: np.ndarray, extra: Dict[str, np.ndarray]) -> Dict[str, float]:
@@ -218,18 +227,22 @@ def main() -> None:
             row[k] = round(float(np.mean((v > 0.5) == gt)), 4)
         return row
 
+    def probe_yes(group: str, key: str) -> Dict[str, np.ndarray]:
+        pr = clip.probe_probs(qF, group)
+        return {"clip_linear_probe": np.array([r[key] for r in pr])} if pr is not None else {}
+
     gt_bag = np.array([test_attr.loc[p, "bag_any"] for p in q_pids])
     p_bag = clip_probs(clip, qF, "bag_any", ["yes", "no"])[:, 0]
     extra_bag = {"old_cnn_pseudo_label": np.array([p["bag_present_prob"] for p in cnn_preds])} if cnn_preds else {}
-    A["bag_any"] = binary_row(gt_bag, p_bag, extra_bag)
+    A["bag_any"] = binary_row(gt_bag, p_bag, {**extra_bag, **probe_yes("bag_any", "yes")})
 
     gt_bp = np.array([test_attr.loc[p, "backpack"] for p in q_pids])
-    A["backpack"] = binary_row(gt_bp, clip_probs(clip, qF, "backpack", ["yes", "no"])[:, 0], {})
+    A["backpack"] = binary_row(gt_bp, clip_probs(clip, qF, "backpack", ["yes", "no"])[:, 0], probe_yes("backpack", "yes"))
 
     gt_f = np.array([test_attr.loc[p, "female"] for p in q_pids])
     p_f = clip_probs(clip, qF, "gender", ["female", "male"])[:, 0]
     old_g = np.array([(lambda d: d["female"] / (d["female"] + d["male"]))(analyze_gender_cues(im)) for im in q_imgs])
-    A["gender_female"] = binary_row(gt_f, p_f, {"old_saturation_heuristic": old_g})
+    A["gender_female"] = binary_row(gt_f, p_f, {"old_saturation_heuristic": old_g, **probe_yes("gender", "female")})
     results["A_attribute_accuracy"] = A
     print(json.dumps(A, indent=1))
 
@@ -281,6 +294,17 @@ def main() -> None:
     probs_by_method["clip_zero_shot"]["bag"] = bag_id
     probs_by_method["fused"]["bag"] = bag_id
     probs_by_method["old_hsv_rule"]["bag"] = np.full(len(ids), 0.5)  # HSV'nin canta bilgisi yok
+    if clip.probe_groups:
+        pm: Dict[str, np.ndarray] = {}
+        for col, vocab in (("upper_color", UPPER_VOCAB), ("lower_color", LOWER_VOCAB)):
+            pm[col] = per_id(np.array([[r.get(c, 0.0) for c in vocab] for r in clip.probe_probs(subF, col)]))
+        pm["bag"] = per_id(np.array([[r["yes"]] for r in clip.probe_probs(subF, "bag_any")]))[:, 0]
+        probs_by_method["clip_linear_probe"] = pm
+        pf: Dict[str, np.ndarray] = {"bag": pm["bag"]}
+        for col in ("upper_color", "lower_color"):
+            pa = clip.fusion_alpha(col) or 1.0
+            pf[col] = pa * pm[col] + (1 - pa) * probs_by_method["old_hsv_rule"][col]
+        probs_by_method["probe_hsv_fused"] = pf
 
     gt_tab = test_attr.loc[ids]
     combos = set()
@@ -304,7 +328,7 @@ def main() -> None:
                 score += np.log(P["bag"] + 1e-6)
             rel = ((gt_tab.upper_color == u) & (gt_tab.lower_color == l)).values
             if bag:
-                rel &= gt_tab.bag_any.values.astype(bool)
+                rel = rel & gt_tab.bag_any.values.astype(bool)
             rel_sorted = rel[np.argsort(-score)]
             first = int(np.argmax(rel_sorted))
             r1 += first < 1

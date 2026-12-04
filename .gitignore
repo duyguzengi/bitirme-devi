@@ -4,3 +4,6 @@ __pycache__/
 .DS_Store
 .ipynb_checkpoints/
 weights/clip_vit_b32_laion2b.safetensors
+
+# Yeniden uretilebilir CLIP vektor onbellegi (python3 src/eval/market_benchmark.py)
+output/cache/

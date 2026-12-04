@@ -27,6 +27,12 @@ Kayıp kişi vakalarında farklı güvenlik kameralarından gelen saatlerce sür
 
 ## 3. Deneysel Sonuçlar ve Eğitim Metrikleri
 
+> **GÜNCELLEME:** Aşağıdaki (A) tablosundaki doğruluklar, etiketleri sistemin kendi HSV kuralından
+> üretilmiş (dairesel) bir değerlendirmeye aittir ve gerçek başarımı yansıtmaz. Gerçek etiketli
+> Market-1501 değerlendirmesinde bu model üst renkte %33.4, çanta varlığında %40.1 doğruluk
+> almıştır. Sistem artık CLIP + gerçek etiketle eğitilmiş linear probe + HSV füzyonu kullanır.
+> Güncel ve geçerli sonuçlar: `docs/OGRENME_REHBERI.md` Bölüm 5 ve `output/market_benchmark.json`.
+
 ### A. Eğitim Performansı (`PedestrianAttributeCNN`)
 | Ortam / Veri Seti | Donanım | Örnek Sayısı (Eğitim / Doğrulama) | Epoch | En İyi Ort. Doğrulama Başarımı |
 | :--- | :---: | :---: | :---: | :---: |

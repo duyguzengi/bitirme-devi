@@ -1,4 +1,6 @@
-"""Trained CNN model for pedestrian upper/lower clothing & bag attribute inference."""
+"""ESKI YONTEM (yalnizca karsilastirma icin): HSV kuralindan uretilen sahte etiketlerle
+egitilmis CNN. Aramada KULLANILMIYOR; bkz. src/eval/market_benchmark.py ve
+src/matching/clip_attributes.py."""
 
 from __future__ import annotations
 

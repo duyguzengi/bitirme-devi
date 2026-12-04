@@ -1,4 +1,6 @@
-"""Visual estimation of hair tone, age group, and gender cues for CCTV crops."""
+"""ESKI YONTEM (yalnizca karsilastirma icin): renk doygunlugu / boy oranina dayali
+cinsiyet-yas-sac sezgileri. Market-1501 olcumunde sans duzeyinde kaldigi icin aramada
+KULLANILMIYOR; yerine CLIP kullaniliyor (src/matching/clip_attributes.py)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,18 @@
-"""Multi-camera video indexing, multi-attribute scoring, and route reconstruction."""
+"""Coklu kamera indeksleme, olasiliksal oznitelik skorlama ve rota cikarimi.
+
+Skorlama mantigi (her aday iz / track icin):
+  1. Sorgudaki her kisit icin bir OLASILIK hesaplanir:
+       ust/alt renk : alpha * CLIP + (1 - alpha) * HSV        (fuzyon)
+       canta        : CLIP linear probe, YOLO canta kaniti varsa yukari cekilir
+       canta rengi  : CLIP sifir-atis (+ canta kesiti varsa HSV)
+       cinsiyet/yas/sac : CLIP (probe varsa probe)
+       referans foto: CLIP gomulesi kosinus benzerligi -> [0,1]
+  2. Toplam skor = agirlikli GEOMETRIK ortalama = exp( sum w*log p / sum w ).
+     Bu bir "yumusak VE"dir: bir kisit kesin uyusmuyorsa (p~0.02) toplam skor
+     dusuk kalir; aritmetik ortalamadaki gibi baska bir yuksek terim onu
+     telafi edemez.
+  3. Gece IR (siyah-beyaz) goruntude renk kisitlari hesaba katilmaz.
+"""
 
 from __future__ import annotations
 
@@ -9,24 +23,15 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from src.config import PipelineConfig, resolve_device
-from src.matching.attr_classifier import PedestrianAttributePredictor
-from src.matching.clip_matcher import CLIPSemanticMatcher
-from src.matching.color_analyzer import (
-    dominant_color,
-    extract_person_regions,
-    score_localized_patch_color,
-    score_region_colors,
-)
-from src.matching.demographic_analyzer import analyze_demographics
+from src.matching.clip_attributes import COLOR_CLASSES, CLIPAttributeModel
+from src.matching.color_analyzer import dominant_color, extract_person_regions, score_region_colors
 from src.matching.query_parser import SearchQuery, parse_search_query
-from src.matching.reid_embedder import VisualReIDEmbedder
-from src.preprocessing.color_constancy import enhance_frame
 from src.tracking.person_tracker import PersonBagTracker, TrackedPerson, VideoIndexStats
 
 
 @dataclass
 class VideoSource:
-    """Metadata describing an uploaded or local surveillance video feed."""
+    """Bir kamera kaydinin yolu, adi ve (varsa) gercek baslangic saati."""
 
     video_path: str
     camera_name: str
@@ -35,7 +40,7 @@ class VideoSource:
 
 @dataclass
 class SearchMatch:
-    """Ranked candidate match returned by multi-camera person retrieval."""
+    """Siralanmis aday eslesme."""
 
     camera_name: str
     video_path: str
@@ -63,7 +68,7 @@ class SearchMatch:
 
 @dataclass
 class SearchReport:
-    """Complete multi-camera search output including stats and chronological route."""
+    """Arama ciktisi: tum adaylar, video istatistikleri, kronolojik rota."""
 
     query: SearchQuery
     matches: List[SearchMatch]
@@ -71,254 +76,156 @@ class SearchReport:
     route_timeline: List[SearchMatch] = field(default_factory=list)
 
 
-def _aggregate_region_colors(
-    crops_and_masks: List[Tuple[np.ndarray, Optional[np.ndarray]]],
-    region_key: str,
-) -> Dict[str, float]:
-    """Average region color scores across Top-K sharpest frames (with optional fg mask)."""
-    acc: Dict[str, float] = {}
-    count = 0
+_EPS = 1e-4
+_TR = {
+    "black": "siyah", "white": "beyaz", "red": "kirmizi", "purple": "mor", "yellow": "sari", "gray": "gri",
+    "blue": "mavi", "green": "yesil", "brown": "kahverengi", "pink": "pembe", "orange": "turuncu",
+}
+
+
+def _hsv_probs(crops_and_masks: List[Tuple[np.ndarray, Optional[np.ndarray]]], region: str) -> Dict[str, float]:
+    """Top-K kesitte klasik HSV+LAB renk skorlarinin ortalamasi, olasiliga normalize."""
+    acc = np.zeros(len(COLOR_CLASSES), dtype=np.float64)
+    n = 0
     for crop, mask in crops_and_masks:
         if crop is None or crop.size == 0:
             continue
-        regions = extract_person_regions(crop)
-        reg = regions.get(region_key)
+        reg = extract_person_regions(crop)[region]
         reg_mask = None
-        if mask is not None and mask.size > 0 and reg is not None:
+        if mask is not None and mask.size > 0:
             h, w = crop.shape[:2]
-            if region_key == "upper":
-                reg_mask = mask[int(h * 0.14) : int(h * 0.48), max(0, int(w * 0.16)) : min(w, int(w * 0.84))]
-            elif region_key == "lower":
-                reg_mask = mask[int(h * 0.50) : int(h * 0.90), int(w * 0.20) : int(w * 0.80)]
-            else:
-                reg_mask = mask[int(h * 0.20) : int(h * 0.62), int(w * 0.10) : int(w * 0.90)]
+            reg_mask = (
+                mask[int(h * 0.14) : int(h * 0.48), int(w * 0.16) : int(w * 0.84)]
+                if region == "upper"
+                else mask[int(h * 0.50) : int(h * 0.90), int(w * 0.20) : int(w * 0.80)]
+            )
         sc = score_region_colors(reg, fg_mask=reg_mask)
-        for k, v in sc.items():
-            acc[k] = acc.get(k, 0.0) + v
-        count += 1
-    if count == 0:
-        return {}
-    return {k: v / float(count) for k, v in acc.items()}
+        acc += np.array([sc[c] for c in COLOR_CLASSES])
+        n += 1
+    if n == 0:
+        return {c: 1.0 / len(COLOR_CLASSES) for c in COLOR_CLASSES}
+    v = acc / n + _EPS
+    v /= v.sum()
+    return dict(zip(COLOR_CLASSES, v.tolist()))
+
+
+def compute_track_embedding(track: TrackedPerson, clip: CLIPAttributeModel) -> None:
+    """Izin Top-K HAM kesitlerini CLIP'ten gecir, ortalama vektoru izde sakla."""
+    if not clip.is_ready or track.clip_embedding is not None:
+        return
+    raws = [item[3] for item in track.top_k_person_crops if item[3] is not None and item[3].size > 0]
+    if not raws and track.best_person_crop_raw is not None:
+        raws = [track.best_person_crop_raw]
+    track.clip_embedding = clip.mean_embedding(clip.encode_images(raws)) if raws else None
 
 
 def score_track(
     track: TrackedPerson,
     query: SearchQuery,
-    reid_embedder: Optional[VisualReIDEmbedder] = None,
+    clip: Optional[CLIPAttributeModel],
+    cfg: PipelineConfig,
     ref_embedding: Optional[np.ndarray] = None,
-    attr_predictor: Optional[PedestrianAttributePredictor] = None,
-    clip_matcher: Optional[CLIPSemanticMatcher] = None,
-    median_video_height: Optional[float] = None,
     use_enhanced: bool = True,
 ) -> SearchMatch:
-    """Score a single TrackedPerson using Top-K temporal aggregation, masks, and CLIP/Re-ID."""
-    p_crop = (
-        track.best_person_crop_enhanced
-        if (use_enhanced and track.best_person_crop_enhanced is not None)
-        else track.best_person_crop_raw
-    )
-    b_crop = (
-        track.best_bag_crop_enhanced
-        if (use_enhanced and track.best_bag_crop_enhanced is not None)
-        else track.best_bag_crop_raw
-    )
-
-    if use_enhanced and track.top_k_person_crops:
-        crops_and_masks = [(c, m) for _, c, m in track.top_k_person_crops]
-    elif p_crop is not None:
-        crops_and_masks = [(p_crop, None)]
-    else:
-        crops_and_masks = []
-
-    top_person_crops = [c for c, _ in crops_and_masks if c is not None and c.size > 0]
-    regions = extract_person_regions(p_crop) if p_crop is not None else {}
-
-    upper_scores = _aggregate_region_colors(crops_and_masks, "upper") if crops_and_masks else {}
-    lower_scores = _aggregate_region_colors(crops_and_masks, "lower") if crops_and_masks else {}
-    if use_enhanced and track.top_k_bag_crops:
-        bag_score_list = [score_region_colors(bc) for _, bc in track.top_k_bag_crops]
-        bag_scores = {
-            k: float(np.mean([s.get(k, 0.0) for s in bag_score_list]))
-            for k in bag_score_list[0]
-        }
-    elif b_crop is not None:
-        bag_scores = score_region_colors(b_crop)
-    else:
-        bag_scores = _aggregate_region_colors(crops_and_masks, "torso_bag") if crops_and_masks else {}
-
-    det_bag_color, _ = dominant_color(b_crop) if b_crop is not None else (None, 0.0)
-    det_upper_color, _ = dominant_color(regions["upper"]) if "upper" in regions else (None, 0.0)
-    det_lower_color, _ = dominant_color(regions["lower"]) if "lower" in regions else (None, 0.0)
-
-    weighted_terms: List[Tuple[float, float]] = []  # (score, weight)
-    breakdown: Dict[str, float] = {}
+    """Tek bir izi sorguya gore olasiliksal olarak skorla."""
+    terms: List[Tuple[str, float, float]] = []  # (ad, olasilik, agirlik)
     reasons: List[str] = []
-
     night_ir = track.is_night_ir
 
-    # 1) Bag type & explicit bag detection score (with localized torso-bag fallback)
-    localized_bag_hit = 0.0
-    if query.bag_color is not None and not night_ir and regions:
-        localized_bag_hit = score_localized_patch_color(regions.get("torso_bag"), query.bag_color)
+    crops_and_masks = (
+        [(c, m) for _, c, m, _ in track.top_k_person_crops]
+        if use_enhanced
+        else [(r, m) for _, _, m, r in track.top_k_person_crops]
+    )
+    emb = track.clip_embedding[None, :] if (clip is not None and track.clip_embedding is not None) else None
 
+    def clip_group(group: str) -> Optional[Dict[str, float]]:
+        return clip.best_probs(emb, group)[0] if emb is not None else None
+
+    # ---- 1) Ust / alt giyim rengi: CLIP + HSV fuzyonu
+    upper_p, lower_p = None, None
+    for key, region, label in (("upper_color", "upper", "Ust giyim"), ("lower_color", "lower", "Alt giyim")):
+        hsv = _hsv_probs(crops_and_masks, region)
+        cp = clip_group(key)
+        learned = clip.fusion_alpha(key) if clip is not None else None
+        a = (learned if learned is not None else cfg.color_fusion_alpha) if cp is not None else 0.0
+        fused = {c: a * (cp.get(c, 0.0) if cp else 0.0) + (1 - a) * hsv[c] for c in COLOR_CLASSES}
+        if key == "upper_color":
+            upper_p = fused
+        else:
+            lower_p = fused
+        target = getattr(query, key)
+        if target is None:
+            continue
+        if night_ir:
+            reasons.append(f"Gece IR: {label.lower()} rengi degerlendirilmedi")
+            continue
+        p = fused[target]
+        terms.append((key, p, 1.0))
+        if p >= 0.35:
+            reasons.append(f"{label} {_TR.get(target, target)} ({p:.0%})")
+
+    # ---- 2) Canta varligi: CLIP + YOLO kaniti
     if query.bag_type is not None:
+        group = "backpack" if query.bag_type == "backpack" else "bag_any"
+        cp = clip_group(group)
+        p = cp["yes"] if cp else 0.5
         if track.has_explicit_bag:
-            if query.bag_type == "any" or track.best_bag_class == query.bag_type:
-                bag_type_score = min(1.0, 0.65 + 0.35 * track.bag_ratio)
-                reasons.append(f"Canta tespiti: {track.best_bag_class}")
-            else:
-                bag_type_score = 0.45
-                reasons.append(f"Farkli canta tipi ({track.best_bag_class})")
-        elif localized_bag_hit >= 0.45:
-            bag_type_score = 0.55
-            reasons.append("Sirt/omuz bolgesinde olasi canta rengi")
-        else:
-            bag_type_score = 0.12
-        weighted_terms.append((bag_type_score, 1.1))
-        breakdown["bag_presence"] = round(bag_type_score, 3)
+            yolo_p = 0.6 + 0.4 * min(1.0, track.bag_ratio * 2) if track.bag_source == "track" else 0.7
+            if query.bag_type not in ("any", track.best_bag_class):
+                yolo_p *= 0.6  # farkli tur canta
+            p = max(p, yolo_p)
+            src = "yakinlastirma" if track.bag_source == "zoom" else "takip"
+            reasons.append(f"YOLO canta: {track.best_bag_class} ({src})")
+        terms.append(("bag_presence", p, 1.0))
+        if p >= 0.5 and not track.has_explicit_bag:
+            reasons.append(f"CLIP canta olasiligi ({p:.0%})")
 
-    # 2) Bag color score (down-weighted if night-IR grayscale footage)
-    if query.bag_color is not None:
-        if night_ir:
-            b_col_score = 0.50
-            reasons.append("Gece IR modu (renk kisiti esnetildi)")
-            weighted_terms.append((b_col_score, 0.35))
-        else:
-            if track.has_explicit_bag:
-                b_col_score = bag_scores.get(query.bag_color, 0.0)
-            else:
-                b_col_score = 0.85 * localized_bag_hit
-            if b_col_score >= 0.40:
-                reasons.append(f"Canta rengi uyumu ({query.bag_color}: {b_col_score:.0%})")
-            weighted_terms.append((b_col_score, 2.2))
-        breakdown["bag_color"] = round(b_col_score, 3)
+    # ---- 3) Canta rengi
+    if query.bag_color is not None and not night_ir:
+        cp = clip_group("bag_color")
+        p = cp[query.bag_color] if cp else 1.0 / len(COLOR_CLASSES)
+        if track.best_bag_crop_enhanced is not None:
+            hsv_bag = score_region_colors(track.best_bag_crop_enhanced)
+            v = np.array([hsv_bag[c] for c in COLOR_CLASSES]) + _EPS
+            p = 0.5 * p + 0.5 * float(v[COLOR_CLASSES.index(query.bag_color)] / v.sum())
+        terms.append(("bag_color", p, 0.8))
+        if p >= 0.35:
+            reasons.append(f"Canta rengi {_TR.get(query.bag_color, query.bag_color)} ({p:.0%})")
 
-    # 3) Upper & lower clothing color scores
-    if query.upper_color is not None:
-        if night_ir:
-            u_score = 0.50
-            weighted_terms.append((u_score, 0.25))
-        else:
-            u_score = upper_scores.get(query.upper_color, 0.0)
-            if u_score >= 0.38:
-                reasons.append(f"Ust giyim uyumu ({query.upper_color}: {u_score:.0%})")
-            weighted_terms.append((u_score, 1.4))
-        breakdown["upper_color"] = round(u_score, 3)
+    # ---- 4) Rolu belirsiz renkler ("kirmizi giyimli"): ust veya alttan buyugu
+    if query.general_colors and not night_ir and upper_p and lower_p:
+        for gc in query.general_colors:
+            terms.append((f"general_{gc}", max(upper_p[gc], lower_p[gc]), 0.8))
 
-    if query.lower_color is not None:
-        if night_ir:
-            l_score = 0.50
-            weighted_terms.append((l_score, 0.25))
-        else:
-            l_score = lower_scores.get(query.lower_color, 0.0)
-            if l_score >= 0.38:
-                reasons.append(f"Alt giyim uyumu ({query.lower_color}: {l_score:.0%})")
-            weighted_terms.append((l_score, 1.2))
-        breakdown["lower_color"] = round(l_score, 3)
+    # ---- 5) Cinsiyet / yas / sac: CLIP
+    for attr, group in (("gender", "gender"), ("age_group", "age"), ("hair_tone", "hair")):
+        target = getattr(query, attr)
+        cp = clip_group(group)
+        if target is None or cp is None or target not in cp:
+            continue
+        p = cp[target]
+        terms.append((attr, p, 0.7))
+        if p >= 0.6:
+            reasons.append(f"{attr} = {target} ({p:.0%})")
 
-    # 4) General unattached color hints (e.g., "kirmizi giyimli")
-    if query.general_colors and not night_ir:
-        g_scores = [
-            max(
-                upper_scores.get(gc, 0.0),
-                lower_scores.get(gc, 0.0),
-                bag_scores.get(gc, 0.0),
-            )
-            for gc in query.general_colors
-        ]
-        avg_g = float(np.mean(g_scores))
-        weighted_terms.append((avg_g, 1.2))
-        breakdown["general_color"] = round(avg_g, 3)
+    # ---- 6) Referans fotograf: CLIP gomulesi kosinus benzerligi
+    if ref_embedding is not None and track.clip_embedding is not None:
+        sim = float(np.dot(ref_embedding, track.clip_embedding))
+        p = float(np.clip((sim - cfg.reid_sim_low) / (cfg.reid_sim_high - cfg.reid_sim_low), 0.0, 1.0))
+        terms.append(("reid_similarity", p, 1.5))
+        if p >= 0.6:
+            reasons.append(f"Referans fotograf benzerligi (cos={sim:.2f})")
 
-    # 5) Trained Neural Attribute Classifier boost (averaged over Top-K crops)
-    neural_gender_prob: Optional[float] = None
-    neural_age_prob: Optional[float] = None
-    if attr_predictor is not None and attr_predictor.is_ready and top_person_crops and not night_ir:
-        neural_terms = []
-        g_preds = []
-        a_preds = []
-        for c_img in top_person_crops[:3]:
-            pred = attr_predictor.predict(c_img)
-            if pred is None:
-                continue
-            per_frame = []
-            if query.bag_type is not None:
-                per_frame.append(float(pred["bag_present_prob"]))
-            if query.bag_color is not None:
-                per_frame.append(float(pred["bag_color_probs"].get(query.bag_color, 0.0)))
-            if query.upper_color is not None:
-                per_frame.append(float(pred["upper_probs"].get(query.upper_color, 0.0)))
-            if query.lower_color is not None:
-                per_frame.append(float(pred["lower_probs"].get(query.lower_color, 0.0)))
-            if per_frame:
-                neural_terms.append(float(np.mean(per_frame)))
-            if query.gender is not None and "gender_probs" in pred:
-                g_preds.append(float(pred["gender_probs"].get(query.gender, 0.5)))
-            if query.age_group is not None and "age_probs" in pred:
-                a_preds.append(float(pred["age_probs"].get(query.age_group, 0.33)))
-        if neural_terms:
-            n_score = float(np.mean(neural_terms))
-            weighted_terms.append((n_score, 1.3))
-            breakdown["neural_attr"] = round(n_score, 3)
-        if g_preds:
-            neural_gender_prob = float(np.mean(g_preds))
-        if a_preds:
-            neural_age_prob = float(np.mean(a_preds))
-
-    # 6) Demographic & Hair/Complexion Filters (averaged across Top-K crops)
-    if top_person_crops and any([query.gender, query.age_group, query.hair_tone]):
-        p_h = (
-            (track.best_person_box[3] - track.best_person_box[1])
-            if track.best_person_box is not None
-            else top_person_crops[0].shape[0]
-        )
-        demo_list = [
-            analyze_demographics(c_img, person_box_height=p_h, median_video_height=median_video_height)
-            for c_img in top_person_crops[:3]
-        ]
-        if query.hair_tone is not None and not night_ir:
-            h_score = float(np.mean([d["hair_tone"].get(query.hair_tone, 0.0) for d in demo_list]))
-            weighted_terms.append((h_score, 1.3))
-            breakdown["hair_tone"] = round(h_score, 3)
-            if h_score >= 0.45:
-                reasons.append(f"Sac/ten uyumu ({query.hair_tone}: {h_score:.0%})")
-        if query.age_group is not None:
-            heur_a = float(np.mean([d["age_group"].get(query.age_group, 0.0) for d in demo_list]))
-            a_score = (0.65 * neural_age_prob + 0.35 * heur_a) if neural_age_prob is not None else heur_a
-            weighted_terms.append((a_score, 1.1))
-            breakdown["age_group"] = round(a_score, 3)
-            if a_score >= 0.55:
-                reasons.append(f"Yas grubu uyumu ({query.age_group}: {a_score:.0%})")
-        if query.gender is not None:
-            heur_g = float(np.mean([d["gender"].get(query.gender, 0.5) for d in demo_list]))
-            g_score = (0.75 * neural_gender_prob + 0.25 * heur_g) if neural_gender_prob is not None else heur_g
-            weighted_terms.append((g_score, 0.9))
-            breakdown["gender"] = round(g_score, 3)
-            if g_score >= 0.55:
-                reasons.append(f"Cinsiyet ipucu ({query.gender}: {g_score:.0%})")
-
-    # 7) OpenCLIP zero-shot semantic match across Top-K crops (when available)
-    if clip_matcher is not None and clip_matcher.is_ready and top_person_crops and query.has_structured_constraints():
-        clip_score = clip_matcher.score_crops(top_person_crops[:3], query)
-        weighted_terms.append((clip_score, 1.8))
-        breakdown["clip_semantic"] = round(clip_score, 3)
-        if clip_score >= 0.62:
-            reasons.append(f"CLIP anlamsal eslesme ({clip_score:.0%})")
-
-    # 8) Visual Re-ID score against reference person photo (averaged over Top-K crops)
-    if ref_embedding is not None and reid_embedder is not None and top_person_crops:
-        sims = [reid_embedder.cosine_similarity(ref_embedding, reid_embedder.embed(c_img)) for c_img in top_person_crops[:3]]
-        reid_sim = float(np.mean(sims))
-        weighted_terms.append((reid_sim, 2.0))
-        breakdown["reid_similarity"] = round(reid_sim, 3)
-        if reid_sim >= 0.65:
-            reasons.append(f"Gorsel Re-ID benzerligi ({reid_sim:.0%})")
-
-    if weighted_terms:
-        total_w = sum(w for _, w in weighted_terms)
-        total_score = sum(s * w for s, w in weighted_terms) / max(1e-6, total_w)
+    if terms:
+        tw = sum(w for _, _, w in terms)
+        total = float(np.exp(sum(w * np.log(max(p, _EPS)) for _, p, w in terms) / tw))
     else:
-        total_score = 0.5
+        total = 0.0
+
+    det_upper = max(upper_p, key=upper_p.get) if upper_p else None
+    det_lower = max(lower_p, key=lower_p.get) if lower_p else None
+    det_bag_color = dominant_color(track.best_bag_crop_enhanced)[0] if track.best_bag_crop_enhanced is not None else None
 
     return SearchMatch(
         camera_name=track.camera_name,
@@ -327,13 +234,13 @@ def score_track(
         start_sec=track.start_sec,
         end_sec=track.end_sec,
         best_frame_sec=track.best_frame_sec,
-        total_score=float(np.clip(total_score, 0.0, 1.0)),
-        score_breakdown=breakdown,
+        total_score=float(np.clip(total, 0.0, 1.0)),
+        score_breakdown={name: round(p, 3) for name, p, _ in terms},
         reasons=reasons or ["Genel kisi takibi"],
         detected_bag_class=track.best_bag_class,
         detected_bag_color=det_bag_color,
-        detected_upper_color=det_upper_color,
-        detected_lower_color=det_lower_color,
+        detected_upper_color=det_upper,
+        detected_lower_color=det_lower,
         is_night_ir=night_ir,
         person_crop_raw=track.best_person_crop_raw,
         person_crop_enhanced=track.best_person_crop_enhanced,
@@ -345,37 +252,31 @@ def score_track(
 
 
 class MultiCameraSearcher:
-    """Indexes multiple camera videos and retrieves ranked matches + route timeline."""
+    """Kameralari bir kez indeksler; her yeni sorgu aninda calisir."""
 
     def __init__(self, config: Optional[PipelineConfig] = None) -> None:
         self.config = config or PipelineConfig()
         self.tracker = PersonBagTracker(self.config)
-        self.reid = (
-            VisualReIDEmbedder(use_cnn_backbone=True, device=resolve_device(self.config.device))
-            if self.config.reid_enabled
-            else None
-        )
-        self.attr_predictor = PedestrianAttributePredictor(device=resolve_device(self.config.device))
-        self.clip_matcher = (
-            CLIPSemanticMatcher(device=resolve_device(self.config.device))
-            if self.config.clip_enabled
-            else None
-        )
+        self.clip = CLIPAttributeModel(device=resolve_device(self.config.device)) if self.config.clip_enabled else None
+
+    def index_video(self, src: VideoSource) -> Tuple[List[TrackedPerson], VideoIndexStats]:
+        """Tek kamerayi isle: takip + canta + her iz icin CLIP gomulesi."""
+        tracks, stats = self.tracker.process_video(src.video_path, camera_name=src.camera_name)
+        if self.clip is not None and self.clip.is_ready:
+            for tr in tracks:
+                compute_track_embedding(tr, self.clip)
+        return tracks, stats
 
     def index_videos(
         self, sources: List[VideoSource]
     ) -> Tuple[List[Tuple[VideoSource, TrackedPerson]], List[VideoIndexStats]]:
-        """Process and index all camera streams once so multiple queries run instantly."""
-        indexed_tracks: List[Tuple[VideoSource, TrackedPerson]] = []
+        indexed: List[Tuple[VideoSource, TrackedPerson]] = []
         all_stats: List[VideoIndexStats] = []
-
         for src in sources:
-            tracks, stats = self.tracker.process_video(src.video_path, camera_name=src.camera_name)
+            tracks, stats = self.index_video(src)
             all_stats.append(stats)
-            for tr in tracks:
-                indexed_tracks.append((src, tr))
-
-        return indexed_tracks, all_stats
+            indexed.extend((src, tr) for tr in tracks)
+        return indexed, all_stats
 
     def search(
         self,
@@ -383,91 +284,50 @@ class MultiCameraSearcher:
         video_stats: List[VideoIndexStats],
         query_text: str,
         reference_image_bgr: Optional[np.ndarray] = None,
-        min_score: float = 0.35,
+        min_score: float = 0.30,
         cross_camera_reid_propagation: bool = True,
     ) -> SearchReport:
-        """Score indexed tracks and optionally propagate top Re-ID across bagless cameras."""
-        parsed_query = parse_search_query(query_text)
-        ref_emb: Optional[np.ndarray] = None
-        if reference_image_bgr is not None and self.reid is not None:
-            enh_ref = enhance_frame(reference_image_bgr) if self.config.color_constancy_enabled else reference_image_bgr
-            ref_emb = self.reid.embed(enh_ref)
+        """Tum izleri skorla, kameralar arasi Re-ID ile genislet, rotayi cikar."""
+        query = parse_search_query(query_text)
+        ref_emb = None
+        if reference_image_bgr is not None and self.clip is not None and self.clip.is_ready:
+            ref_emb = self.clip.mean_embedding(self.clip.encode_images([reference_image_bgr]))
 
-        # Compute median pedestrian height per video for child/adult scale cue
-        heights_by_cam: Dict[str, List[int]] = {}
+        scored: List[Tuple[VideoSource, TrackedPerson, SearchMatch]] = []
         for src, tr in indexed_tracks:
-            if tr.best_person_box is not None:
-                heights_by_cam.setdefault(src.video_path, []).append(
-                    tr.best_person_box[3] - tr.best_person_box[1]
-                )
-        median_heights = {
-            vp: float(np.median(hs)) for vp, hs in heights_by_cam.items() if hs
-        }
-
-        # First-pass scoring
-        prelim: List[Tuple[VideoSource, TrackedPerson, SearchMatch]] = []
-        for src, tr in indexed_tracks:
-            m = score_track(
-                tr,
-                parsed_query,
-                reid_embedder=self.reid,
-                ref_embedding=ref_emb,
-                attr_predictor=self.attr_predictor,
-                clip_matcher=self.clip_matcher,
-                median_video_height=median_heights.get(src.video_path),
-                use_enhanced=self.config.color_constancy_enabled,
-            )
+            if self.clip is not None and self.clip.is_ready:
+                compute_track_embedding(tr, self.clip)
+            m = score_track(tr, query, self.clip, self.config, ref_emb, self.config.color_constancy_enabled)
             if src.start_time is not None:
                 m.absolute_start_time = src.start_time + timedelta(seconds=m.start_sec)
                 m.absolute_end_time = src.start_time + timedelta(seconds=m.end_sec)
-            prelim.append((src, tr, m))
+            scored.append((src, tr, m))
 
-        # Cross-camera Re-ID propagation: if no reference image was provided, use the
-        # strongest visual hit (>0.65) to discover the same person in cameras where
-        # they might have removed or hidden the bag.
-        if (
-            cross_camera_reid_propagation
-            and ref_emb is None
-            and self.reid is not None
-            and prelim
-        ):
-            top_src, top_tr, top_match = max(prelim, key=lambda x: x[2].total_score)
-            if top_match.total_score >= 0.62 and top_tr.best_person_crop_enhanced is not None:
-                anchor_emb = self.reid.embed(top_tr.best_person_crop_enhanced)
-                updated: List[Tuple[VideoSource, TrackedPerson, SearchMatch]] = []
-                for src, tr, m in prelim:
-                    if (
-                        tr.best_person_crop_enhanced is not None
-                        and not (src.video_path == top_src.video_path and tr.track_id == top_tr.track_id)
-                    ):
-                        tr_emb = self.reid.embed(tr.best_person_crop_enhanced)
-                        cross_sim = self.reid.cosine_similarity(anchor_emb, tr_emb)
-                        if cross_sim >= 0.72:
-                            boosted_score = float(np.clip(0.55 * m.total_score + 0.45 * cross_sim, 0.0, 1.0))
-                            if boosted_score > m.total_score:
-                                m.total_score = boosted_score
-                                m.score_breakdown["cross_cam_reid"] = round(cross_sim, 3)
-                                m.reasons.append(
-                                    f"Kameralar arasi Re-ID eslesmesi ({top_src.camera_name} -> {cross_sim:.0%})"
-                                )
-                    updated.append((src, tr, m))
-                prelim = updated
+        # Kameralar arasi yayilim: en guclu adayin gorunumune cok benzeyen izler,
+        # tarifin bir kismi gorunmese de (ornegin canta arkada kaldiysa) yukari cekilir.
+        if cross_camera_reid_propagation and ref_emb is None and scored:
+            a_src, a_tr, a_m = max(scored, key=lambda x: x[2].total_score)
+            if a_m.total_score >= 0.5 and a_tr.clip_embedding is not None:
+                for src, tr, m in scored:
+                    if tr is a_tr or tr.clip_embedding is None or src.video_path == a_src.video_path:
+                        continue
+                    sim = float(np.dot(a_tr.clip_embedding, tr.clip_embedding))
+                    if sim >= self.config.cross_cam_min_sim:
+                        boosted = 0.5 * m.total_score + 0.5 * a_m.total_score * sim
+                        if boosted > m.total_score:
+                            m.total_score = float(boosted)
+                            m.score_breakdown["cross_cam_reid"] = round(sim, 3)
+                            m.reasons.append(f"Kameralar arasi Re-ID ({a_src.camera_name}, cos={sim:.2f})")
 
-        matches = [m for _, _, m in prelim if m.total_score >= min_score]
-        matches.sort(key=lambda m: m.total_score, reverse=True)
+        matches = sorted((m for _, _, m in scored if m.total_score >= min_score), key=lambda m: -m.total_score)
 
-        # Build chronological movement route from high-confidence matches
-        route = [m for m in matches if m.total_score >= max(min_score, 0.50)]
-        route.sort(
-            key=lambda m: (
-                m.absolute_start_time.timestamp() if m.absolute_start_time is not None else m.start_sec,
-                m.camera_name,
-            )
+        # Rota: her kamerada en iyi aday (yeterince guvenilirse), zamana gore sirali
+        best_per_cam: Dict[str, SearchMatch] = {}
+        for m in matches:
+            if m.total_score >= max(min_score, 0.45) and m.camera_name not in best_per_cam:
+                best_per_cam[m.camera_name] = m
+        route = sorted(
+            best_per_cam.values(),
+            key=lambda m: m.absolute_start_time.timestamp() if m.absolute_start_time else m.start_sec,
         )
-
-        return SearchReport(
-            query=parsed_query,
-            matches=matches,
-            video_stats=video_stats,
-            route_timeline=route,
-        )
+        return SearchReport(query=query, matches=matches, video_stats=video_stats, route_timeline=route)

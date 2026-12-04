@@ -128,6 +128,18 @@ class PipelineConfig:
     clip_enabled: bool = True
     use_segmentation_mask: bool = True
     top_k_frames: int = 5
+    # Ikinci asama (ROI-zoom) canta tespiti
+    zoom_bag_enabled: bool = True
+    zoom_bag_conf: float = 0.25
+    # Renk fuzyonu: p = alpha * CLIP + (1 - alpha) * HSV  (Market egitim bolumunde secildi)
+    color_fusion_alpha: float = 0.7
+    # Re-ID: CLIP kosinus benzerligini [0,1] guvene donusturme araligi.
+    # Market-1501 olcumu: CLIP benzerlikleri ~0.90 civarinda sikisik (dogru ilk eslesme
+    # medyani 0.905, yanlis 0.904) -> aralik dar ve yuksek tutulmali.
+    reid_sim_low: float = 0.85
+    reid_sim_high: float = 0.96
+    # Kameralar arasi yayilim icin minimum CLIP benzerligi (yalnizca cok guclu benzerlik)
+    cross_cam_min_sim: float = 0.94
     color_names: List[str] = field(default_factory=lambda: list(HSV_COLOR_RANGES.keys()))
 
 

@@ -58,9 +58,12 @@ class TrackedPerson:
     best_frame_raw: Optional[np.ndarray] = None
     best_frame_enhanced: Optional[np.ndarray] = None
     bag_observations: List[BagObservation] = field(default_factory=list)
-    top_k_person_crops: List[Tuple[float, np.ndarray, Optional[np.ndarray]]] = field(default_factory=list)
+    # (keskinlik, iyilestirilmis kesit, segmentasyon maskesi, ham kesit)
+    top_k_person_crops: List[Tuple[float, np.ndarray, Optional[np.ndarray], np.ndarray]] = field(default_factory=list)
     top_k_bag_crops: List[Tuple[float, np.ndarray]] = field(default_factory=list)
     night_ir_frames: int = 0
+    bag_source: Optional[str] = None  # "track" (tam kare YOLO) veya "zoom" (ikinci asama)
+    clip_embedding: Optional[np.ndarray] = None  # arama oncesi MultiCameraSearcher doldurur
 
     @property
     def duration_sec(self) -> float:
@@ -179,6 +182,69 @@ class PersonBagTracker:
         self.config = config or PipelineConfig()
         self.device = resolve_device(self.config.device)
         self._model = None
+        self._zoom_model = None
+
+    def _get_zoom_model(self):
+        # Ayri bir YOLO ornegi: takip (track) durumunu bozmadan tekil tahmin yapmak icin
+        if self._zoom_model is None:
+            from ultralytics import YOLO
+
+            weights = Path(self.config.weights_path)
+            self._zoom_model = YOLO(str(weights) if weights.exists() else "yolo11n.pt")
+        return self._zoom_model
+
+    def zoom_bag_detection(self, track: "TrackedPerson") -> bool:
+        """Ikinci asama: kisinin cevresini kirp, buyut, cantayi yakindan ara.
+
+        CCTV'de kisi 60-120 piksel boyunda oldugunda canta 10-20 piksele duser ve
+        tam karede YOLO onu kacirir. Kisiyi yanlardan %35 genisleterek kirpip
+        320 piksele buyuttugumuzde canta ~3 kat buyur.
+        """
+        if track.best_frame_raw is None or track.best_person_box is None:
+            return False
+        frame = track.best_frame_raw
+        fh, fw = frame.shape[:2]
+        px1, py1, px2, py2 = track.best_person_box
+        pw, ph = px2 - px1, py2 - py1
+        if pw < 8 or ph < 16:
+            return False
+        cx1, cy1 = max(0, int(px1 - 0.35 * pw)), max(0, int(py1 - 0.08 * ph))
+        cx2, cy2 = min(fw, int(px2 + 0.35 * pw)), min(fh, int(py2 + 0.08 * ph))
+        crop = frame[cy1:cy2, cx1:cx2]
+        if crop.size == 0:
+            return False
+        res = self._get_zoom_model().predict(
+            crop, classes=list(COCO_BAG_CLASSES.keys()), conf=self.config.zoom_bag_conf,
+            imgsz=320, device=self.device, verbose=False,
+        )
+        if not res or res[0].boxes is None or len(res[0].boxes) == 0:
+            return False
+        best = None
+        for (bx1, by1, bx2, by2), cls_id, conf in zip(
+            res[0].boxes.xyxy.cpu().numpy(), res[0].boxes.cls.cpu().numpy().astype(int), res[0].boxes.conf.cpu().numpy()
+        ):
+            # kirpma koordinatlarindan kare koordinatlarina geri don
+            box = _clip_box((bx1 + cx1, by1 + cy1, bx2 + cx1, by2 + cy1), fw, fh)
+            bcx = 0.5 * (box[0] + box[2])
+            bcy = 0.5 * (box[1] + box[3])
+            # canta merkezi kisi kutusunun (yanlardan %25 genisletilmis) icinde olmali
+            if px1 - 0.25 * pw <= bcx <= px2 + 0.25 * pw and py1 <= bcy <= py2:
+                if best is None or conf > best[2]:
+                    best = (COCO_BAG_CLASSES[int(cls_id)], box, float(conf))
+        if best is None:
+            return False
+        b_cls, b_box, b_conf = best
+        b_raw = _crop_safe(frame, b_box)
+        enh = track.best_frame_enhanced if track.best_frame_enhanced is not None else frame
+        b_enh = _crop_safe(enh, b_box)
+        track.bag_observations.append(
+            BagObservation(track.best_frame_sec, b_cls, b_box, b_conf, b_raw, b_enh, compute_sharpness(b_enh))
+        )
+        track.best_bag_class, track.best_bag_box = b_cls, b_box
+        track.best_bag_crop_raw, track.best_bag_crop_enhanced = b_raw, b_enh
+        track.top_k_bag_crops.append((compute_sharpness(b_enh), b_enh))
+        track.bag_source = "zoom"
+        return True
 
     def _get_model(self):
         if self._model is None:
@@ -293,20 +359,20 @@ class PersonBagTracker:
                 xyxy = boxes.xyxy.cpu().numpy()
                 clss = boxes.cls.cpu().numpy().astype(int)
                 confs = boxes.conf.cpu().numpy()
-                ids = (
-                    boxes.id.cpu().numpy().astype(int)
-                    if boxes.id is not None
-                    else np.arange(len(xyxy), dtype=int) + 10000
-                )
+                # ByteTrack bu karede kimlik atayamadiysa (ornegin ilk kareler) kimlik
+                # UYDURMUYORUZ: eskiden 10000+i veriliyordu ve farkli kisiler ayni ize
+                # karisiyordu. Kimliksiz kisi tespitleri bu karede atlanir.
+                ids = boxes.id.cpu().numpy().astype(int) if boxes.id is not None else None
                 raw_masks = (
                     results[0].masks.data.cpu().numpy()
                     if (self.config.use_segmentation_mask and results[0].masks is not None)
                     else None
                 )
 
-                for det_i, (raw_box, cls_id, conf_val, tid) in enumerate(zip(xyxy, clss, confs, ids)):
+                id_list = ids if ids is not None else [-1] * len(xyxy)
+                for det_i, (raw_box, cls_id, conf_val, tid) in enumerate(zip(xyxy, clss, confs, id_list)):
                     clipped = _clip_box(tuple(raw_box), w, h)
-                    if cls_id == COCO_PERSON_CLASS and conf_val >= self.config.detection_conf:
+                    if cls_id == COCO_PERSON_CLASS and conf_val >= self.config.detection_conf and ids is not None:
                         t_int = int(tid)
                         person_boxes[t_int] = clipped
                         if raw_masks is not None and det_i < len(raw_masks):
@@ -382,7 +448,7 @@ class PersonBagTracker:
 
                 # Maintain Top-K sharpest crops (+ optional segmentation mask) for temporal aggregation
                 p_mask = person_masks.get(tid)
-                rec.top_k_person_crops.append((sharpness, p_crop_enh, p_mask))
+                rec.top_k_person_crops.append((sharpness, p_crop_enh, p_mask, p_crop_raw))
                 rec.top_k_person_crops.sort(key=lambda item: item[0], reverse=True)
                 if len(rec.top_k_person_crops) > self.config.top_k_frames:
                     rec.top_k_person_crops.pop()
@@ -403,6 +469,7 @@ class PersonBagTracker:
                             sharpness=b_sharp,
                         )
                     )
+                    rec.bag_source = "track"
                     if b_sharp > rec.best_bag_sharpness:
                         rec.best_bag_sharpness = b_sharp
                         rec.best_bag_box = b_box
@@ -424,6 +491,11 @@ class PersonBagTracker:
             if tr.duration_sec >= self.config.min_track_duration_sec or tr.total_observations >= 2
         ]
         kept.sort(key=lambda t: t.start_sec)
+
+        if self.config.zoom_bag_enabled:
+            for tr in kept:
+                if not tr.has_explicit_bag:
+                    self.zoom_bag_detection(tr)
 
         elapsed = time.perf_counter() - t0
         stats = VideoIndexStats(

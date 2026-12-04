@@ -2,6 +2,13 @@
 
 Çoklu güvenlik kamerası kayıtlarında kayıp kişileri **doğal dil tarifi** (*"kırmızı sırt çantalı, siyah ceketli kişi"*) ve/veya **referans fotoğraf** üzerinden arayan, zaman aralıklarını (`başlangıç_sn – bitiş_sn`) ve kameralar arası olası rotayı çıkaran görüntü işleme projesi.
 
+## Sonuçlar (Market-1501, gerçek etiketler — ayrıntı: `docs/OGRENME_REHBERI.md`)
+| | Eski sistem | Son sistem |
+|---|---|---|
+| Türkçe tarifle arama mAP | 0.336 | **0.544** |
+| Üst / alt renk doğruluğu | %59.2 / %49.2 | **%78.3 / %65.8** |
+| Çanta var mı / cinsiyet | %40.1 / %55.3 | **%76.0 / %91.1** |
+
 ## Mimari Katmanlar
 1. **Klasik Görüntü İşleme Ön Katmanı (`src/preprocessing/`)**
    - `MotionGate`: MOG2 arka plan çıkarımı + morfolojik filtreleme ile boş kareleri atlar.
@@ -25,8 +32,9 @@ python3 scripts/generate_demo_videos.py
 # 2. Birim testlerini çalıştır
 python3 -m unittest discover -s tests -v
 
-# 3. Ablasyon ve değerlendirme benchmark'ını çalıştır
-python3 src/eval/ablation_benchmark.py
+# 3. CLIP linear probe eğitimi + Market-1501 değerlendirmesi
+python3 src/train/train_clip_probe.py
+python3 src/eval/market_benchmark.py
 
 # 4. Web arayüzünü başlat
 streamlit run app.py
