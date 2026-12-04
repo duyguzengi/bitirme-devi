@@ -212,6 +212,52 @@ Geliştirme önerisi: OSNet gibi hazır bir Re-ID modeli eklemek (tezde "gelecek
 
 ---
 
+## 5.1 Güncelleme: çanta odaklı aramadan GENEL kişi tarifine
+
+**Sorun:** İlk sürüm tarifte en çok çantaya yaslanıyordu. Oysa tanık genelde "uzun saçlı, etekli,
+şapkalı bir kadın" der; çanta tarifin yalnızca bir parçası.
+
+**Yapılanlar:**
+1. **Yeni eğitim etiketleri** (`scripts/prepare_market_attributes.py`): Market-1501-Attribute'tan
+   alt giyim tipi (pantolon/şort/etek), kol boyu, saç boyu ve şapka çıkarıldı. Probe artık 9 başlık eğitiyor.
+2. **Ayrıştırıcı** yeni kelimeleri tanıyor: şortlu/etekli/elbiseli, kısa kollu/askılı, uzun saçlı/at
+   kuyruklu, şapkalı/bereli, "şapkasız" (olumsuzluk), ayakkabı rengi, şapka rengi.
+3. **Puanlama:** kıyafet tipi 0,9, cinsiyet 0,8, şapka 0,8, saç boyu 0,7, kol 0,6; çanta 1,0 → 0,8,
+   çanta rengi 0,8 → 0,6. Ağırlık = özelliğin ölçülmüş güvenilirliği.
+4. **Nadir sınıf dersi:** Şapka probe'u ilk denemede herkese "şapkasız" dedi: %97,7 doğru görünüyor
+   ama işe yaramıyor (dengeli doğruluk %50). Model seçimini **dengeli doğrulukla** yapıp
+   `class_weight="balanced"` ekleyince dengeli doğruluk %70'e çıktı.
+5. **Çok dilli CLIP denendi** (XLM-RoBERTa metin kodlayıcı, Türkçe dahil 100 dil) ve **tam cümle
+   eşleştirme** eklendi: Türkçe tarifin tamamı tek vektöre çevrilip izlerle karşılaştırılır,
+   adaylar arasında z-skoru alınıp `sigmoid(1,5·z)` ile olasılığa çevrilir.
+
+**Zengin tariflerle sonuç (750 sorgu, ör. "kısa kollu kırmızı üstlü, gri şortlu, kısa saçlı kişi"):**
+
+| Yöntem | mAP | Rank-1 | Rank-5 |
+|---|---|---|---|
+| Yalnız tam cümle — İngilizce CLIP | 0.101 | %11.7 | %35.3 |
+| Yalnız tam cümle — çok dilli CLIP | 0.253 | %33.3 | %65.7 |
+| Öznitelik puanlaması — İngilizce CLIP (**varsayılan**) | 0.599 | **%76.9** | %91.3 |
+| Öznitelik puanlaması — çok dilli CLIP | **0.607** | %73.9 | %92.7 |
+| Öznitelik + tam cümle — çok dilli CLIP | 0.604 | %73.9 | **%93.3** |
+
+| Yeni öznitelik (dengeli doğruluk, test) | Çoğunluk tabanı | CLIP probe |
+|---|---|---|
+| Alt giyim tipi | %33.3 | **%87.6** |
+| Kol boyu | %50 | **%83.9** |
+| Saç boyu | %50 | **%85.4** |
+| Şapka | %50 | **%86.5** |
+
+**Ne öğrendik:**
+- Çok dilli model Türkçeyi 2,5 kat daha iyi anlıyor, ama cümlenin tamamını tek vektöre sıkıştırmak
+  "hangi renk hangi giysiye ait" bilgisini kaybettiriyor. Yapılandırılmış öznitelik puanlaması çok daha güçlü.
+- İki model öznitelikte başabaş; Re-ID'de İngilizce CLIP belirgin üstün (Rank-1 %19.4 vs %13.0).
+  Referans fotoğrafla arama buna dayandığı için **İngilizce CLIP varsayılan** kaldı; çok dilli model
+  `CLIP_MODEL=mclip` ile açılıyor ve o zaman tam cümle terimi de devreye giriyor.
+- "Daha büyük / daha yeni model" otomatik olarak daha iyi değildir; karar **aynı protokolle ölçerek** verilir.
+
+---
+
 ## 6. Jüri soruları ve cevapları
 
 **S: Neden kendi modelinizi sıfırdan eğitmediniz?**
@@ -228,6 +274,11 @@ HSV renk analizi CLIP ile füzyona girer, ROI-zoom çanta tespitini güçlendiri
 C: Hayır. α ve C eğitim bölümünde, kimlik bazlı ayrımla seçildi; test bölümüne sadece bir kez
 raporlama için bakıldı.
 
+**S: Çok dilli CLIP'i neden varsayılan yapmadınız?**
+C: İkisini aynı protokolle ölçtük. Öznitelik aramasında başabaşlar (mAP 0.599 / 0.607), ama
+görüntüden kimlik ayırt etmede (Re-ID) İngilizce CLIP %19.4, çok dilli %13.0 Rank-1 aldı.
+Tam cümle terimi de Market'te kayda değer kazanç getirmedi. Çok dilli model seçenek olarak duruyor.
+
 **S: Market-1501 sabit kesitler; sistem videoda nasıl çalışıyor?**
 C: Videoda YOLO+ByteTrack aynı tip kesitleri üretiyor; Market da gerçek kamera kesitlerinden
 oluşur. Ayrıca `data/street_cameras` üzerinde uçtan uca çalıştırdık (Bölüm 5'teki örnek sorgular).
@@ -239,7 +290,9 @@ oluşur. Ayrıca `data/street_cameras` üzerinde uçtan uca çalıştırdık (B�
 - Market-1501 etiket sözlüğünde olmayan renkler (örn. turuncu üst) için yalnızca sıfır-atış CLIP var.
 - Kameralar arası Re-ID zayıf (Rank-1 %19.4); CLIP kimlik ayırt etmek için eğitilmedi.
 - Yaş etiketi Market'te çok dengesiz (%85 tek sınıf); yaş için probe eğitilmedi, sıfır-atış kullanılıyor.
-- Gece IR görüntüde renk bilgisi yok; sadece çanta/cinsiyet/Re-ID çalışır.
+- Gece IR görüntüde renk bilgisi yok; kıyafet tipi/saç/şapka/çanta/cinsiyet/Re-ID çalışır.
+- Ayakkabı ve şapka rengi için eğitim etiketi yok; yalnızca sıfır-atış CLIP (düşük ağırlık).
+- Alt giyim rengi hâlâ en zayıf öznitelik (%61.7).
 - Değerlendirme Türkçe tarifleri otomatik ürettiğimiz şablonlarla yapıldı; serbest insan tarifleriyle
   kapsamlı bir kullanıcı çalışması yapılmadı.
 
@@ -248,14 +301,18 @@ oluşur. Ayrıca `data/street_cameras` üzerinde uçtan uca çalıştırdık (B�
 ## 8. Çalıştırma
 
 ```bash
-# Testler (13 adet)
+# Testler (15 adet)
 python3 -m unittest discover -s tests -v
 
 # Linear probe eğitimi (~6 dk, çoğu CLIP kodlama; vektörler output/cache'e kaydedilir)
 python3 src/train/train_clip_probe.py
 
-# Market-1501 değerlendirmesi (~15 dk ilk sefer, sonra önbellekten ~2 dk)
+# Market-1501 değerlendirmesi (~15 dk ilk sefer, sonra önbellekten ~5 dk)
 python3 src/eval/market_benchmark.py
+
+# Aynısı çok dilli CLIP ile (önce probe'ları o model için eğit)
+CLIP_MODEL=mclip python3 src/train/train_clip_probe.py
+CLIP_MODEL=mclip python3 src/eval/market_benchmark.py
 
 # Web arayüzü
 streamlit run app.py

@@ -1,0 +1,70 @@
+{
+  "model": "mclip",
+  "train_images": 12936,
+  "train_ids": 751,
+  "upper_color": {
+    "C": 10.0,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.7199,
+    "val_acc": 0.7426,
+    "n": 11696,
+    "alpha": 0.7
+  },
+  "lower_color": {
+    "C": 100.0,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.4415,
+    "val_acc": 0.5554,
+    "n": 12376,
+    "alpha": 0.4
+  },
+  "lower_type": {
+    "C": 30.0,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.8301,
+    "val_acc": 0.8309,
+    "n": 12936
+  },
+  "sleeve": {
+    "C": 3.0,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.7059,
+    "val_acc": 0.8619,
+    "n": 12936
+  },
+  "hair_length": {
+    "C": 1.0,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.8711,
+    "val_acc": 0.8466,
+    "n": 12936
+  },
+  "gender": {
+    "C": 3.0,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.9124,
+    "val_acc": 0.914,
+    "n": 12936
+  },
+  "hat": {
+    "C": 0.3,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.6437,
+    "val_acc": 0.9161,
+    "n": 12936
+  },
+  "bag_any": {
+    "C": 30.0,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.7319,
+    "val_acc": 0.7339,
+    "n": 12936
+  },
+  "backpack": {
+    "C": 30.0,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.76,
+    "val_acc": 0.7852,
+    "n": 12936
+  }
+}

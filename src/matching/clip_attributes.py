@@ -26,10 +26,37 @@ import numpy as np
 from src.config import HSV_COLOR_RANGES, PROJECT_ROOT, resolve_device
 
 COLOR_CLASSES: List[str] = list(HSV_COLOR_RANGES.keys())
-# Yerel agirlik dosyasi varsa internetsiz calisir (sunum gunu icin onemli)
-LOCAL_CLIP_WEIGHTS = PROJECT_ROOT / "weights" / "clip_vit_b32_laion2b.safetensors"
-# Market-1501 gercek etiketleriyle egitilen lojistik regresyon basliklari (src/train/train_clip_probe.py)
-PROBE_WEIGHTS = PROJECT_ROOT / "weights" / "clip_attr_probe.npz"
+# Kullanilabilir modeller: etiket -> (open_clip mimari adi, yerel agirlik dosyasi, indirme etiketi)
+# "mclip": cok dilli CLIP. Metin kodlayicisi XLM-RoBERTa (100 dil, Turkce dahil), goruntu
+#          kodlayicisi ViT-B/32; LAION-5B ile egitilmis. Turkce tarif dogrudan kodlanabilir.
+# "clip_en": yalnizca Ingilizce CLIP ViT-B/32 (LAION-2B).
+# Sira = varsayilan tercih. Market-1501 olcumu (output/market_benchmark_*.json):
+# oznitelikte iki model basabas; Re-ID'de (referans foto) Ingilizce CLIP belirgin
+# ustun (Rank-1 %19,4 vs %12,9). Cok dilli model Turkce tam cumleyi cok daha iyi
+# anlar (mAP 0,25 vs 0,10) ama ozniteliklerin uzerine kayda deger kazanc katmadi.
+# Cok dilli modeli secmek icin: CLIP_MODEL=mclip
+MODEL_SPECS = {
+    "clip_en": ("ViT-B-32", PROJECT_ROOT / "weights" / "clip_vit_b32_laion2b.safetensors", "laion2b_s34b_b79k"),
+    "mclip": ("xlm-roberta-base-ViT-B-32", PROJECT_ROOT / "weights" / "mclip_xlmr_b32_laion5b.bin", "laion5b_s13b_b90k"),
+}
+
+
+def default_model_tag() -> str:
+    """CLIP_MODEL ortam degiskeni (mclip / clip_en) ya da yerelde agirligi olan ilk model."""
+    import os
+
+    forced = os.environ.get("CLIP_MODEL")
+    if forced in MODEL_SPECS:
+        return forced
+    for tag, (_, path, _) in MODEL_SPECS.items():
+        if path.exists():
+            return tag
+    return "mclip"
+
+
+def probe_path(tag: str):
+    """Her modelin probe dosyasi ayri: iki model de 512 boyut uretir, karisirsa sessizce bozulur."""
+    return PROJECT_ROOT / "weights" / f"clip_attr_probe_{tag}.npz"
 
 _CLIP_MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
 _CLIP_STD = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
@@ -46,6 +73,14 @@ _LOWER_TEMPLATES = (
     "a photo of a person wearing {} trousers.",
     "a photo of a person wearing a {} skirt.",
     "a surveillance photo of a pedestrian with {} lower clothing.",
+)
+_SHOE_COLOR_TEMPLATES = (
+    "a photo of a person wearing {} shoes.",
+    "a photo of a person wearing {} sneakers.",
+)
+_HAT_COLOR_TEMPLATES = (
+    "a photo of a person wearing a {} hat.",
+    "a photo of a person wearing a {} cap.",
 )
 _BAG_COLOR_TEMPLATES = (
     "a photo of a person carrying a {} bag.",
@@ -86,6 +121,24 @@ _GROUP_PROMPTS: Dict[str, Dict[str, Sequence[str]]] = {
         "blonde": ("a photo of a person with blonde hair.",),
         "dark": ("a photo of a person with dark hair.", "a photo of a person with black hair."),
     },
+    "lower_type": {
+        "pants": ("a photo of a person wearing long pants.", "a photo of a person wearing jeans.",
+                  "a photo of a person wearing trousers."),
+        "shorts": ("a photo of a person wearing shorts.", "a photo of a person in short pants showing the legs."),
+        "skirt": ("a photo of a person wearing a skirt.", "a photo of a person wearing a dress."),
+    },
+    "sleeve": {
+        "short": ("a photo of a person wearing a short-sleeved t-shirt.", "a photo of a person with bare arms."),
+        "long": ("a photo of a person wearing a long-sleeved shirt.", "a photo of a person wearing a jacket."),
+    },
+    "hair_length": {
+        "short": ("a photo of a person with short hair.",),
+        "long": ("a photo of a person with long hair.", "a photo of a woman with long hair."),
+    },
+    "hat": {
+        "yes": ("a photo of a person wearing a hat.", "a photo of a person wearing a cap."),
+        "no": ("a photo of a person without a hat.", "a photo of a person with bare head."),
+    },
 }
 
 
@@ -104,14 +157,11 @@ def letterbox_rgb(bgr: np.ndarray, size: int = 224) -> np.ndarray:
 class CLIPAttributeModel:
     """CLIP ViT-B/32 ile oznitelik olasiliklari ve gorsel Re-ID gomuleri uretir."""
 
-    def __init__(
-        self,
-        model_name: str = "ViT-B-32",
-        pretrained: Optional[str] = None,
-        device: str = "auto",
-    ) -> None:
-        if pretrained is None:
-            pretrained = str(LOCAL_CLIP_WEIGHTS) if LOCAL_CLIP_WEIGHTS.exists() else "laion2b_s34b_b79k"
+    def __init__(self, tag: Optional[str] = None, device: str = "auto") -> None:
+        self.tag = tag or default_model_tag()
+        model_name, local_path, hub_tag = MODEL_SPECS[self.tag]
+        pretrained = str(local_path) if local_path.exists() else hub_tag
+        self.multilingual = self.tag == "mclip"
         self.device = resolve_device(device)
         self._model = None
         self._tokenizer = None
@@ -158,17 +208,19 @@ class CLIPAttributeModel:
         self._text_heads["upper_color"] = color_head(_UPPER_TEMPLATES)
         self._text_heads["lower_color"] = color_head(_LOWER_TEMPLATES)
         self._text_heads["bag_color"] = color_head(_BAG_COLOR_TEMPLATES)
+        self._text_heads["shoe_color"] = color_head(_SHOE_COLOR_TEMPLATES)
+        self._text_heads["hat_color"] = color_head(_HAT_COLOR_TEMPLATES)
         for group, options in _GROUP_PROMPTS.items():
             labels = list(options.keys())
             mat = np.stack([self._class_vector(options[k]) for k in labels])
             self._text_heads[group] = {"labels": labels, "W": mat}
 
-    @staticmethod
-    def _load_probes() -> Dict[str, Dict[str, object]]:
+    def _load_probes(self) -> Dict[str, Dict[str, object]]:
         """npz icinde her grup icin: <grup>__labels, <grup>__W (K,512), <grup>__b (K,)."""
-        if not PROBE_WEIGHTS.exists():
+        path = probe_path(self.tag)
+        if not path.exists():
             return {}
-        data = np.load(PROBE_WEIGHTS, allow_pickle=False)
+        data = np.load(path, allow_pickle=False)
         groups = {k.split("__")[0] for k in data.files}
         return {
             g: {
@@ -216,6 +268,15 @@ class CLIPAttributeModel:
         if probe is None:
             return zero
         return [{**z, **p} for z, p in zip(zero, probe)]
+
+    def encode_text(self, sentences: Sequence[str]) -> np.ndarray:
+        """Serbest cumleleri (cok dilli modelde Turkce dahil) L2-normalize vektore cevir."""
+        import torch
+
+        if not self.is_ready or len(sentences) == 0:
+            return np.zeros((0, 512), dtype=np.float32)
+        with torch.no_grad():
+            return self._encode_texts(sentences).astype(np.float32)
 
     # -------------------------------------------------------------- inference
     def encode_images(self, crops_bgr: Sequence[np.ndarray], batch_size: int = 128) -> np.ndarray:

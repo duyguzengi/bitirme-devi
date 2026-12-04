@@ -35,7 +35,7 @@ def _bgr_to_rgb(img: np.ndarray) -> np.ndarray:
 def main() -> None:
     st.title("🎥 Kayıp Kişi Çoklu Kamera Video Arama & Rota Analizi")
     st.caption(
-        "MOG2 Hareket Kapısı + Gray World & CLAHE + YOLO11 & ByteTrack + ROI-zoom çanta tespiti + CLIP (Market-1501 ile eğitilmiş başlıklar) + HSV füzyonu"
+        "MOG2 Hareket Kapısı + Gray World & CLAHE + YOLO11 & ByteTrack + Çok dilli CLIP (Türkçe tam cümle eşleştirme + Market-1501 ile eğitilmiş kıyafet/kişi başlıkları) + HSV füzyonu"
     )
 
     with st.sidebar:
@@ -143,7 +143,7 @@ def main() -> None:
         st.header("2. Arama Tarifi & Fotoğraf")
         query_text = st.text_input(
             "Kişi Tarifi (TR / EN)",
-            value="kırmızı sırt çantalı, siyah ceketli kişi",
+            value="uzun saçlı, beyaz tişörtlü, siyah pantolonlu kadın",
         )
         ref_file = st.file_uploader("Opsiyonel Referans Fotoğraf", type=["jpg", "jpeg", "png"])
         ref_bgr = None
@@ -155,7 +155,7 @@ def main() -> None:
 
         st.divider()
         st.header("3. Görüntü İşleme Ayarları")
-        sample_fps = st.slider("Örnekleme FPS", 1.0, 8.0, 2.0, 0.5)
+        sample_fps = st.slider("Örnekleme FPS", 2.0, 15.0, 8.0, 1.0)
         motion_gate = st.checkbox("MOG2 Hareket Kapısı (Boş Kare Eleme)", value=True)
         color_constancy = st.checkbox("Gray World + LAB CLAHE Renk Sabitliği", value=True)
         cross_reid = st.checkbox("Kameralar Arası Re-ID Yayılımı", value=True)
@@ -231,6 +231,9 @@ def main() -> None:
         st.caption(
             f"Çözümlenen Sorgu → Çanta: `{q.bag_type or '-'}` (`{q.bag_color or '-'}`) | "
             f"Üst: `{q.upper_color or '-'}` | Alt: `{q.lower_color or '-'}` | "
+            f"Alt tipi: `{q.lower_type or '-'}` | Kol: `{q.sleeve or '-'}` | Saç boyu: `{q.hair_length or '-'}` | "
+            f"Şapka: `{'-' if q.hat is None else ('var' if q.hat else 'yok')}` (`{q.hat_color or '-'}`) | "
+            f"Ayakkabı: `{q.shoe_color or '-'}` | "
             f"Cinsiyet: `{q.gender or '-'}` | Yaş: `{q.age_group or '-'}` | Saç/Ten: `{q.hair_tone or '-'}`"
         )
 

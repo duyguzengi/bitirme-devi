@@ -7,3 +7,5 @@ weights/clip_vit_b32_laion2b.safetensors
 
 # Yeniden uretilebilir CLIP vektor onbellegi (python3 src/eval/market_benchmark.py)
 output/cache/
+weights/mclip_xlmr_b32_laion5b.bin
+output/*.log

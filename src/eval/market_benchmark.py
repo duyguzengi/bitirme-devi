@@ -1,20 +1,21 @@
 """Market-1501 (+ Market-1501-Attribute) uzerinde GERCEK etiketli degerlendirme.
 
 Uc deney:
-  A) Oznitelik dogrulugu (query gorselleri, 3368 adet): ust renk, alt renk,
-     canta var mi, sirt cantasi, cinsiyet.
-     Yontemler: eski HSV kurali, eski CNN (sahte etiketle egitilmis), eski cinsiyet
-     sezgisi, CLIP sifir-atis, HSV+CLIP fuzyonu.
-  B) Turkce tarifle kimlik arama: "kirmizi ustlu, siyah pantolonlu, cantali kisi"
-     gibi sorgular uretip parse_search_query'den gecirir; 750 test kimligini
-     siralar ve mAP / Rank-1 / Rank-5 olcer.
-  C) Kameralar arasi Re-ID: standart Market protokolu (ayni kimlik + ayni kamera
-     galeriden cikarilir), HSV serit tanimlayici vs CLIP gomulesi.
+  A) Oznitelik dogrulugu (3368 test sorgu gorseli): ust/alt renk, alt giyim tipi,
+     kol boyu, sac boyu, sapka, cinsiyet, canta. Yontemler: cogunluk tabani,
+     HSV (renkler), CLIP sifir-atis, CLIP probe, probe+HSV fuzyonu.
+     Hem dogruluk hem dengeli dogruluk (nadir siniflar icin) raporlanir.
+  B) Zengin Turkce tarifle kisi arama: her kimligin GERCEK etiketlerinden rastgele
+     2-5 ozellik secilerek "uzun sacli, kisa kollu beyaz ustlu, siyah etekli kadin"
+     gibi tarifler uretilir. Yontemler: yalniz oznitelik, yalniz tam cumle
+     (cok dilli CLIP, Turkce cumle dogrudan), birlesim. mAP / Rank-1 / Rank-5.
+  C) Kameralar arasi Re-ID: standart Market protokolu, HSV serit vs CLIP gomulesi.
 
-Fuzyon agirligi (alpha) EGITIM bolumunde secilir, TEST bolumunde raporlanir.
+Fuzyon agirligi (alpha) ve cumle agirligi EGITIM bolumunde secilir; TEST bolumunde
+yalnizca raporlanir.
 
 Calistirma:  python3 src/eval/market_benchmark.py
-Cikti:       output/market_benchmark.json
+Cikti:       output/market_benchmark_<model>.json  (CLIP_MODEL=clip_en ile Ingilizce CLIP)
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from src.config import OUTPUT_DIR, PROJECT_ROOT
 from src.matching.clip_attributes import CLIPAttributeModel
 from src.matching.color_analyzer import extract_person_regions, score_region_colors
 from src.matching.query_parser import parse_search_query
+from src.search.video_searcher import ATTR_WEIGHTS
 from src.matching.reid_embedder import VisualReIDEmbedder
 
 MARKET = PROJECT_ROOT / "data" / "market1501"
@@ -65,6 +67,7 @@ def load_attrs(split: str) -> pd.DataFrame:
     df = pd.read_csv(csv, dtype={"person_id": str}).fillna("")
     df["bag_any"] = ((df.backpack + df.bag + df.handbag) > 0).astype(int)
     df["female"] = df.gender.astype(int)  # prepare script: 1 = kadin
+    df["hat"] = df["hat"].astype(int)
     return df.set_index("person_id")
 
 
@@ -91,7 +94,7 @@ def clip_probs(model: CLIPAttributeModel, F: np.ndarray, group: str, vocab: Sequ
 
 def cached_clip(model: CLIPAttributeModel, name: str, paths: Sequence[Path]) -> np.ndarray:
     CACHE.mkdir(parents=True, exist_ok=True)
-    f = CACHE / f"clip_{name}.npy"
+    f = CACHE / f"{model.tag}_{name}.npy"  # her modelin vektorleri ayri
     if f.exists():
         arr = np.load(f).astype(np.float32)
         if len(arr) == len(paths):
@@ -145,207 +148,253 @@ def reid_eval(qF, qpid, qcam, gF, gpid, gcam) -> Dict[str, float]:
     }
 
 
+# ---------------------------------------------------------------- B) helpers
+LOWER_TYPE_TR = {"pants": "pantolonlu", "shorts": "şortlu", "skirt": "etekli"}
+GROUP_LABELS = {
+    "lower_type": ["pants", "shorts", "skirt"], "sleeve": ["long", "short"], "hair_length": ["short", "long"],
+    "gender": ["male", "female"], "hat": ["no", "yes"], "bag_any": ["no", "yes"], "backpack": ["no", "yes"],
+}
+SENT_WEIGHTS = [0.0, 0.5, 1.0, 2.0, 3.0, 5.0]
+
+
+def sigmoid(x: np.ndarray) -> np.ndarray:
+    return 1.0 / (1.0 + np.exp(-x))
+
+
+def build_id_index(clip: CLIPAttributeModel, split: str, attrs: pd.DataFrame):
+    """Kimlik basina <=4 gorsel: ortalama CLIP vektoru + HSV renk olasiliklari."""
+    if split == "test":
+        paths = sorted((MARKET / "bounding_box_test").glob("*.jpg"))
+        F = cached_clip(clip, "gallery", paths)
+    else:
+        paths = sorted(p for p in (MARKET / "bounding_box_train").glob("*.jpg") if parse_name(p)[0] in attrs.index)
+        F = cached_clip(clip, "train", paths)
+    by_pid: Dict[str, List[int]] = defaultdict(list)
+    for i, p in enumerate(paths):
+        pid = parse_name(p)[0]
+        if pid in attrs.index and len(by_pid[pid]) < 4:
+            by_pid[pid].append(i)
+    ids = sorted(by_pid)
+    idF = np.stack([F[by_pid[pid]].mean(0) for pid in ids])
+    idF /= np.linalg.norm(idF, axis=1, keepdims=True)
+    Hu, Hl = [], []
+    for pid in ids:
+        imgs = read_imgs([paths[i] for i in by_pid[pid]])
+        Hu.append(hsv_color_probs(imgs, "upper", UPPER_VOCAB).mean(0))
+        Hl.append(hsv_color_probs(imgs, "lower", LOWER_VOCAB).mean(0))
+    return ids, idF, np.stack(Hu), np.stack(Hl)
+
+
+def id_prob_tables(clip: CLIPAttributeModel, idF, Hu, Hl) -> Dict[str, Tuple[List[str], np.ndarray]]:
+    """Her grup icin (etiketler, kimlik x etiket olasilik matrisi) - aramadaki kaynaklarla ayni."""
+    T: Dict[str, Tuple[List[str], np.ndarray]] = {}
+    for col, vocab, H in (("upper_color", UPPER_VOCAB, Hu), ("lower_color", LOWER_VOCAB, Hl)):
+        P = np.array([[r.get(c, 0.0) for c in vocab] for r in clip.best_probs(idF, col)])
+        P = P / P.sum(1, keepdims=True)
+        a = clip.fusion_alpha(col)
+        a = 1.0 if a is None else a
+        T[col] = (vocab, a * P + (1 - a) * H)
+    for g, labels in GROUP_LABELS.items():
+        rows = clip.best_probs(idF, g)
+        T[g] = (labels, np.array([[r[l] for l in labels] for r in rows]))
+    return T
+
+
+def make_query(row: pd.Series, rng: np.random.Generator) -> Tuple[str, Dict[str, object]]:
+    """Kimligin gercek etiketlerinden rastgele 2-5 ozellikli Turkce tarif + kisit sozlugu."""
+    parts: List[Tuple[str, Dict[str, object]]] = []
+    if row.upper_color:
+        if rng.random() < 0.4:
+            sl = "kısa kollu" if row.sleeve == "short" else "uzun kollu"
+            parts.append((f"{sl} {TR_COLOR[row.upper_color]} üstlü", {"upper_color": row.upper_color, "sleeve": row.sleeve}))
+        else:
+            parts.append((f"{TR_COLOR[row.upper_color]} üstlü", {"upper_color": row.upper_color}))
+    if row.lower_color:
+        parts.append((f"{TR_COLOR[row.lower_color]} {LOWER_TYPE_TR[row.lower_type]}",
+                      {"lower_color": row.lower_color, "lower_type": row.lower_type}))
+    else:
+        parts.append((LOWER_TYPE_TR[row.lower_type], {"lower_type": row.lower_type}))
+    parts.append(("uzun saçlı" if row.hair_length == "long" else "kısa saçlı", {"hair_length": row.hair_length}))
+    if row.hat:
+        parts.append(("şapkalı", {"hat": True}))
+    if row.backpack:
+        parts.append(("sırt çantalı", {"bag": "backpack"}))
+    elif row.bag_any:
+        parts.append(("çantalı", {"bag": "any"}))
+    k = int(rng.integers(2, min(4, len(parts)) + 1))
+    chosen = [parts[i] for i in sorted(rng.choice(len(parts), size=k, replace=False))]
+    cons: Dict[str, object] = {}
+    for _, c in chosen:
+        cons.update(c)
+    noun = "kişi"
+    if rng.random() < 0.5:
+        noun = "kadın" if row.female else "erkek"
+        cons["gender"] = "female" if row.female else "male"
+    return ", ".join(t for t, _ in chosen) + " " + noun, cons
+
+
+def relevant_mask(attrs: pd.DataFrame, cons: Dict[str, object]) -> np.ndarray:
+    m = np.ones(len(attrs), dtype=bool)
+    for k, v in cons.items():
+        if k == "hat":
+            m &= attrs.hat.values.astype(bool)
+        elif k == "bag":
+            m &= (attrs.backpack if v == "backpack" else attrs.bag_any).values.astype(bool)
+        elif k == "gender":
+            m &= (attrs.female.values == (1 if v == "female" else 0))
+        else:
+            m &= attrs[k].values == v
+    return m
+
+
+def query_logp(q, T) -> Tuple[np.ndarray, float]:
+    """Ayristirilmis sorgudan sum(w * log p) ve toplam agirlik (aramadaki formulle ayni)."""
+    n = T["upper_color"][1].shape[0]
+    s, W = np.zeros(n), 0.0
+
+    def add(group: str, label: str, wkey: str) -> None:
+        nonlocal s, W
+        labels, P = T[group]
+        if label in labels:
+            s = s + ATTR_WEIGHTS[wkey] * np.log(P[:, labels.index(label)] + 1e-4)
+            W += ATTR_WEIGHTS[wkey]
+
+    if q.upper_color: add("upper_color", q.upper_color, "upper_color")
+    if q.lower_color: add("lower_color", q.lower_color, "lower_color")
+    if q.lower_type: add("lower_type", q.lower_type, "lower_type")
+    if q.sleeve: add("sleeve", q.sleeve, "sleeve")
+    if q.hair_length: add("hair_length", q.hair_length, "hair_length")
+    if q.hat is not None: add("hat", "yes" if q.hat else "no", "hat")
+    if q.gender: add("gender", q.gender, "gender")
+    if q.bag_type: add("backpack" if q.bag_type == "backpack" else "bag_any", "yes", "bag")
+    return s, W
+
+
+def retrieval_eval(clip, split: str, attrs: pd.DataFrame, n_queries: int, seed: int):
+    ids, idF, Hu, Hl = build_id_index(clip, split, attrs)
+    A = attrs.loc[ids]
+    T = id_prob_tables(clip, idF, Hu, Hl)
+    rng = np.random.default_rng(seed)
+    rows = A.iloc[rng.choice(len(A), size=min(n_queries, len(A)), replace=False)]
+    texts, cons_list = zip(*[make_query(r, rng) for _, r in rows.iterrows()])
+    text_emb = clip.encode_text(list(texts))
+    sims = idF @ text_emb.T  # (kimlik, sorgu)
+    parse_ok = 0
+    per_method: Dict[str, List[Tuple[float, int, int]]] = defaultdict(list)
+    for j, (text, cons) in enumerate(zip(texts, cons_list)):
+        q = parse_search_query(text)
+        got = {"upper_color": q.upper_color, "lower_color": q.lower_color, "lower_type": q.lower_type,
+               "sleeve": q.sleeve, "hair_length": q.hair_length, "gender": q.gender,
+               "hat": q.hat, "bag": q.bag_type}
+        parse_ok += int(all(got.get(k) == v for k, v in cons.items()))
+        rel = relevant_mask(A, cons)
+        logp, W = query_logp(q, T)
+        s = sims[:, j]
+        z = (s - s.mean()) / (s.std() + 1e-6)
+        log_ps = np.log(sigmoid(1.5 * z) + 1e-6)
+        scores = {"attributes_only": logp, "sentence_only": s}
+        for ws in SENT_WEIGHTS[1:]:
+            scores[f"combined_w{ws}"] = (logp + ws * log_ps) / (W + ws)
+        for name, sc in scores.items():
+            rs = rel[np.argsort(-sc)]
+            first = int(np.argmax(rs))
+            per_method[name].append((average_precision(rs), first < 1, first < 5))
+    out = {}
+    for name, vals in per_method.items():
+        arr = np.array(vals, dtype=float)
+        out[name] = {"mAP": round(arr[:, 0].mean(), 4), "rank1": round(arr[:, 1].mean(), 4),
+                     "rank5": round(arr[:, 2].mean(), 4)}
+    out["queries"] = len(texts)
+    out["turkish_parser_correct"] = f"{parse_ok}/{len(texts)}"
+    out["example_queries"] = list(texts[:6])
+    return out
+
+
 # --------------------------------------------------------------------- main
 def main() -> None:
     t_all = time.time()
     clip = CLIPAttributeModel()
     assert clip.is_ready, "CLIP yuklenemedi"
     test_attr, train_attr = load_attrs("test"), load_attrs("train")
-    results: Dict[str, object] = {"model": "CLIP ViT-B/32 (laion2b) zero-shot", "device": clip.device}
+    results: Dict[str, object] = {"model": clip.tag, "probe_groups": clip.probe_groups}
 
-    # ---------------- fuzyon agirligini EGITIM bolumunde sec (kimlik basina 1 gorsel)
-    all_tr = sorted(p for p in (MARKET / "bounding_box_train").glob("*.jpg") if parse_name(p)[0] in train_attr.index)
-    all_trF = cached_clip(clip, "train", all_tr)
-    seen, keep = set(), []
-    for i, p in enumerate(all_tr):
-        if parse_name(p)[0] not in seen:
-            seen.add(parse_name(p)[0])
-            keep.append(i)
-    tr_paths = [all_tr[i] for i in keep]
-    tr_imgs = read_imgs(tr_paths)
-    trF = all_trF[keep]
-    best_alpha: Dict[str, float] = {}
-    for region, vocab, col, grp in (("upper", UPPER_VOCAB, "upper_color", "upper_color"),
-                                    ("lower", LOWER_VOCAB, "lower_color", "lower_color")):
-        gt = np.array([train_attr.loc[parse_name(p)[0], col] for p in tr_paths])
-        ok = gt != ""
-        gi = np.array([vocab.index(g) if g in vocab else -1 for g in gt])
-        H = hsv_color_probs(tr_imgs, region, vocab)
-        C = clip_probs(clip, trF, grp, vocab)
-        scores = {a: acc((a * C + (1 - a) * H)[ok], gi[ok]) for a in ALPHAS}
-        best_alpha[col] = max(scores, key=scores.get)
-        results[f"train_alpha_search_{col}"] = {str(k): round(v, 4) for k, v in scores.items()}
-    results["chosen_alpha"] = best_alpha
-    print("Secilen fuzyon agirliklari (egitim):", best_alpha)
+    # ---------------- A) oznitelik dogrulugu (TEST sorgu gorselleri)
+    from sklearn.metrics import balanced_accuracy_score
 
-    # ---------------- A) oznitelik dogrulugu: TEST query gorselleri
     q_paths = sorted(p for p in (MARKET / "query").glob("*.jpg") if parse_name(p)[0] in test_attr.index)
     q_imgs = read_imgs(q_paths)
     qF = cached_clip(clip, "query", q_paths)
     q_pids = np.array([parse_name(p)[0] for p in q_paths])
-    A: Dict[str, Dict[str, float]] = {}
+    QA = test_attr.loc[q_pids]
+    A: Dict[str, Dict[str, object]] = {}
+    specs = [("upper_color", UPPER_VOCAB, "upper_color"), ("lower_color", LOWER_VOCAB, "lower_color")]
+    specs += [(g, labels, {"gender": "female"}.get(g, g)) for g, labels in GROUP_LABELS.items()]
+    for group, labels, col in specs:
+        raw = QA[col].values
+        if group in ("gender", "hat", "bag_any", "backpack"):
+            gi = raw.astype(int)
+        else:
+            gi = np.array([labels.index(v) if v in labels else -1 for v in raw])
+        ok = gi >= 0
+        maj = np.bincount(gi[ok]).argmax()
+        row: Dict[str, object] = {"n": int(ok.sum()), "majority_acc": round(float(np.mean(gi[ok] == maj)), 4)}
 
-    from src.matching.attr_classifier import COLOR_CLASSES as CNN_COLORS, PedestrianAttributePredictor
-    from src.matching.demographic_analyzer import analyze_gender_cues
+        def rec(name: str, P: np.ndarray) -> None:
+            pred = P.argmax(1)
+            row[name] = {"acc": round(float(np.mean(pred[ok] == gi[ok])), 4),
+                         "balanced_acc": round(float(balanced_accuracy_score(gi[ok], pred[ok])), 4)}
 
-    old_cnn = PedestrianAttributePredictor(weights_path=PROJECT_ROOT / "weights" / "pedestrian_attr_model.pt", device="cpu")
-    cnn_preds = [old_cnn.predict(im) for im in q_imgs] if old_cnn.is_ready else []
-
-    for region, vocab, col, grp, cnn_key in (
-        ("upper", UPPER_VOCAB, "upper_color", "upper_color", "upper_probs"),
-        ("lower", LOWER_VOCAB, "lower_color", "lower_color", "lower_probs"),
-    ):
-        gt = np.array([test_attr.loc[pid, col] for pid in q_pids])
-        ok = gt != ""
-        gi = np.array([vocab.index(g) if g in vocab else -1 for g in gt])
-        H = hsv_color_probs(q_imgs, region, vocab)
-        C = clip_probs(clip, qF, grp, vocab)
-        a = best_alpha[col]
-        row = {
-            "n": int(ok.sum()),
-            "chance_majority": round(float(np.mean(gi[ok] == np.bincount(gi[ok]).argmax())), 4),
-            "old_hsv_rule": round(acc(H[ok], gi[ok]), 4),
-            "clip_zero_shot": round(acc(C[ok], gi[ok]), 4),
-            f"fused_alpha_{a}": round(acc((a * C + (1 - a) * H)[ok], gi[ok]), 4),
-        }
-        if cnn_preds:
-            P = np.array([[p[cnn_key].get(c, 0.0) for c in vocab] for p in cnn_preds])
-            row["old_cnn_pseudo_label"] = round(acc(P[ok], gi[ok]), 4)
-        probe = clip.probe_probs(qF, grp)
-        if probe is not None:
-            P = np.array([[r.get(c, 0.0) for c in vocab] for r in probe])
-            row["clip_linear_probe"] = round(acc(P[ok], gi[ok]), 4)
-            pa = clip.fusion_alpha(grp)
-            if pa is not None:
-                row[f"probe_hsv_fused_alpha_{round(pa, 2)}"] = round(acc((pa * P + (1 - pa) * H)[ok], gi[ok]), 4)
-        A[col] = row
-
-    def binary_row(gt: np.ndarray, p_yes: np.ndarray, extra: Dict[str, np.ndarray]) -> Dict[str, float]:
-        row = {"n": int(len(gt)), "chance_majority": round(float(max(gt.mean(), 1 - gt.mean())), 4),
-               "clip_zero_shot": round(float(np.mean((p_yes > 0.5) == gt)), 4)}
-        for k, v in extra.items():
-            row[k] = round(float(np.mean((v > 0.5) == gt)), 4)
-        return row
-
-    def probe_yes(group: str, key: str) -> Dict[str, np.ndarray]:
+        rec("clip_zero_shot", clip_probs(clip, qF, group, labels))
         pr = clip.probe_probs(qF, group)
-        return {"clip_linear_probe": np.array([r[key] for r in pr])} if pr is not None else {}
-
-    gt_bag = np.array([test_attr.loc[p, "bag_any"] for p in q_pids])
-    p_bag = clip_probs(clip, qF, "bag_any", ["yes", "no"])[:, 0]
-    extra_bag = {"old_cnn_pseudo_label": np.array([p["bag_present_prob"] for p in cnn_preds])} if cnn_preds else {}
-    A["bag_any"] = binary_row(gt_bag, p_bag, {**extra_bag, **probe_yes("bag_any", "yes")})
-
-    gt_bp = np.array([test_attr.loc[p, "backpack"] for p in q_pids])
-    A["backpack"] = binary_row(gt_bp, clip_probs(clip, qF, "backpack", ["yes", "no"])[:, 0], probe_yes("backpack", "yes"))
-
-    gt_f = np.array([test_attr.loc[p, "female"] for p in q_pids])
-    p_f = clip_probs(clip, qF, "gender", ["female", "male"])[:, 0]
-    old_g = np.array([(lambda d: d["female"] / (d["female"] + d["male"]))(analyze_gender_cues(im)) for im in q_imgs])
-    A["gender_female"] = binary_row(gt_f, p_f, {"old_saturation_heuristic": old_g, **probe_yes("gender", "female")})
+        if pr is not None:
+            P = np.array([[r.get(l, 0.0) for l in labels] for r in pr])
+            rec("clip_probe", P)
+            if group.endswith("_color"):
+                H = hsv_color_probs(q_imgs, "upper" if group == "upper_color" else "lower", labels)
+                rec("hsv_only", H)
+                a = clip.fusion_alpha(group) or 1.0
+                rec(f"probe_hsv_fused(alpha={round(a, 2)})", a * P + (1 - a) * H)
+        A[group] = row
     results["A_attribute_accuracy"] = A
     print(json.dumps(A, indent=1))
 
+    # ---------------- B) zengin Turkce tarifle arama: agirligi EGITIMDE sec, TESTTE raporla
+    B_train = retrieval_eval(clip, "train", train_attr, n_queries=751, seed=1)
+    cands = ["attributes_only"] + [k for k in B_train if k.startswith("combined_w")]  # agirlik 0 da aday
+    best = max(cands, key=lambda k: B_train[k]["mAP"])
+    results["B_train_selection"] = {k: v for k, v in B_train.items() if isinstance(v, dict)}
+    results["B_chosen_sentence_weight"] = 0.0 if best == "attributes_only" else float(best.split("_w")[1])
+    B_test = retrieval_eval(clip, "test", test_attr, n_queries=750, seed=2)
+    results["B_text_query_retrieval_test"] = {
+        "attributes_only": B_test["attributes_only"],
+        "sentence_only (Turkce tam cumle)": B_test["sentence_only"],
+        f"chosen_on_train ({best})": B_test[best],
+        "all_weights": {k: v for k, v in B_test.items() if k.startswith("combined_w")},
+        "queries": B_test["queries"],
+        "turkish_parser_correct": B_test["turkish_parser_correct"],
+        "example_queries": B_test["example_queries"],
+    }
+    print(json.dumps(results["B_text_query_retrieval_test"], indent=1, ensure_ascii=False))
+
     # ---------------- C) Re-ID (tam galeri)
     g_paths = sorted((MARKET / "bounding_box_test").glob("*.jpg"))
-    g_meta = [parse_name(p) for p in g_paths]
-    gpid = np.array([m[0] for m in g_meta])
-    gcam = np.array([m[1] for m in g_meta])
+    gpid = np.array([parse_name(p)[0] for p in g_paths])
+    gcam = np.array([parse_name(p)[1] for p in g_paths])
     qcam = np.array([parse_name(p)[1] for p in q_paths])
     gF = cached_clip(clip, "gallery", g_paths)
-
     hsv_reid = VisualReIDEmbedder(use_cnn_backbone=False)
     hq = np.stack([hsv_reid.embed(im) for im in q_imgs])
-    t0 = time.time()
-    hg_list = []
+    hg = []
     for i in range(0, len(g_paths), 2000):
-        hg_list.extend(hsv_reid.embed(im) for im in read_imgs(g_paths[i : i + 2000]))
-    hg = np.stack(hg_list)
-    print(f"  HSV Re-ID galeri: {time.time() - t0:.0f}s")
+        hg.extend(hsv_reid.embed(im) for im in read_imgs(g_paths[i : i + 2000]))
     results["C_reid"] = {
-        "old_hsv_stripe": reid_eval(hq, q_pids, qcam, hg, gpid, gcam),
+        "hsv_stripe": reid_eval(hq, q_pids, qcam, np.stack(hg), gpid, gcam),
         "clip_embedding": reid_eval(qF, q_pids, qcam, gF, gpid, gcam),
     }
     print(json.dumps(results["C_reid"], indent=1))
 
-    # ---------------- B) Turkce tarifle kimlik arama (galeri: kimlik basina <=4 gorsel)
-    by_pid: Dict[str, List[int]] = defaultdict(list)
-    for i, pid in enumerate(gpid):
-        if pid in test_attr.index and len(by_pid[pid]) < 4:
-            by_pid[pid].append(i)
-    ids = sorted(by_pid)
-    sub_idx = [i for pid in ids for i in by_pid[pid]]
-    owner = np.array([gpid[i] for i in sub_idx])
-    sub_imgs = read_imgs([g_paths[i] for i in sub_idx])
-    subF = gF[sub_idx]
-
-    def per_id(mat: np.ndarray) -> np.ndarray:
-        return np.stack([mat[owner == pid].mean(0) for pid in ids])
-
-    probs_by_method: Dict[str, Dict[str, np.ndarray]] = {"old_hsv_rule": {}, "clip_zero_shot": {}, "fused": {}}
-    for region, vocab, col in (("upper", UPPER_VOCAB, "upper_color"), ("lower", LOWER_VOCAB, "lower_color")):
-        H = per_id(hsv_color_probs(sub_imgs, region, vocab))
-        C = per_id(clip_probs(clip, subF, col, vocab))
-        a = best_alpha[col]
-        probs_by_method["old_hsv_rule"][col] = H
-        probs_by_method["clip_zero_shot"][col] = C
-        probs_by_method["fused"][col] = a * C + (1 - a) * H
-    bag_id = per_id(clip_probs(clip, subF, "bag_any", ["yes", "no"]))[:, 0]
-    probs_by_method["clip_zero_shot"]["bag"] = bag_id
-    probs_by_method["fused"]["bag"] = bag_id
-    probs_by_method["old_hsv_rule"]["bag"] = np.full(len(ids), 0.5)  # HSV'nin canta bilgisi yok
-    if clip.probe_groups:
-        pm: Dict[str, np.ndarray] = {}
-        for col, vocab in (("upper_color", UPPER_VOCAB), ("lower_color", LOWER_VOCAB)):
-            pm[col] = per_id(np.array([[r.get(c, 0.0) for c in vocab] for r in clip.probe_probs(subF, col)]))
-        pm["bag"] = per_id(np.array([[r["yes"]] for r in clip.probe_probs(subF, "bag_any")]))[:, 0]
-        probs_by_method["clip_linear_probe"] = pm
-        pf: Dict[str, np.ndarray] = {"bag": pm["bag"]}
-        for col in ("upper_color", "lower_color"):
-            pa = clip.fusion_alpha(col) or 1.0
-            pf[col] = pa * pm[col] + (1 - pa) * probs_by_method["old_hsv_rule"][col]
-        probs_by_method["probe_hsv_fused"] = pf
-
-    gt_tab = test_attr.loc[ids]
-    combos = set()
-    for _, r in gt_tab.iterrows():
-        if r.upper_color and r.lower_color:
-            combos.add((r.upper_color, r.lower_color, 0))
-            if r.bag_any:
-                combos.add((r.upper_color, r.lower_color, 1))
-    parse_ok = 0
-    B: Dict[str, Dict[str, float]] = {}
-    for method, P in probs_by_method.items():
-        aps, r1, r5 = [], 0, 0
-        for u, l, bag in sorted(combos):
-            text = f"{TR_COLOR[u]} üstlü, {TR_COLOR[l]} pantolonlu{', çantalı' if bag else ''} kişi"
-            q = parse_search_query(text)
-            if method == "fused":
-                parse_ok += int(q.upper_color == u and q.lower_color == l and (q.bag_type is not None) == bool(bag))
-            score = np.log(P["upper_color"][:, UPPER_VOCAB.index(q.upper_color)] + 1e-6)
-            score += np.log(P["lower_color"][:, LOWER_VOCAB.index(q.lower_color)] + 1e-6)
-            if q.bag_type is not None:
-                score += np.log(P["bag"] + 1e-6)
-            rel = ((gt_tab.upper_color == u) & (gt_tab.lower_color == l)).values
-            if bag:
-                rel = rel & gt_tab.bag_any.values.astype(bool)
-            rel_sorted = rel[np.argsort(-score)]
-            first = int(np.argmax(rel_sorted))
-            r1 += first < 1
-            r5 += first < 5
-            aps.append(average_precision(rel_sorted))
-        n = len(aps)
-        B[method] = {"queries": n, "mAP": round(float(np.mean(aps)), 4),
-                     "rank1": round(r1 / n, 4), "rank5": round(r5 / n, 4)}
-    B["turkish_parser_correct"] = f"{parse_ok}/{len(combos)}"
-    B["random_baseline_mAP_approx"] = round(float(np.mean([
-        ((gt_tab.upper_color == u) & (gt_tab.lower_color == l) & (gt_tab.bag_any.astype(bool) | (not b))).mean()
-        for u, l, b in combos])), 4)
-    results["B_text_query_retrieval"] = B
-    print(json.dumps(B, indent=1))
-
     results["runtime_sec"] = round(time.time() - t_all, 1)
-    out = OUTPUT_DIR / "market_benchmark.json"
+    out = OUTPUT_DIR / f"market_benchmark_{clip.tag}.json"
     out.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     print("Kaydedildi:", out)
 

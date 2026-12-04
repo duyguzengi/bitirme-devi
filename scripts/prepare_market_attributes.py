@@ -61,6 +61,15 @@ def build_attributes_df(mat_path: Path, split: str = "test") -> pd.DataFrame:
                 "handbag": int(split_struct.handbag[i]) - 1,
                 "gender": int(split_struct.gender[i]) - 1,
                 "age": int(split_struct.age[i]),
+                # Market-1501-Attribute kodlari: clothes 1=elbise/etek 2=pantolon,
+                # down 1=uzun 2=kisa alt giyim, up 1=uzun 2=kisa kol, hair 1=kisa 2=uzun, hat 1=yok 2=var
+                "lower_type": (
+                    "skirt" if int(split_struct.clothes[i]) == 1
+                    else ("shorts" if int(split_struct.down[i]) == 2 else "pants")
+                ),
+                "sleeve": "short" if int(split_struct.up[i]) == 2 else "long",
+                "hair_length": "long" if int(split_struct.hair[i]) == 2 else "short",
+                "hat": int(split_struct.hat[i]) - 1,
             }
         )
 

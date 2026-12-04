@@ -185,6 +185,24 @@ class TestScoring(unittest.TestCase):
         # yanlar dolgu (gri) olmali
         self.assertEqual(int(out[112, 0, 0]), 124)
 
+    def test_parser_new_clothing_fields(self) -> None:
+        q = parse_search_query("uzun saçlı, kısa kollu beyaz tişörtlü, siyah etekli kadın")
+        self.assertEqual((q.upper_color, q.lower_color, q.gender), ("white", "black", "female"))
+        self.assertEqual((q.lower_type, q.sleeve, q.hair_length), ("skirt", "short", "long"))
+        q = parse_search_query("kırmızı şapkalı, gri şortlu, beyaz ayakkabılı erkek")
+        self.assertEqual((q.hat, q.hat_color, q.lower_type), (True, "red", "shorts"))
+        self.assertEqual((q.lower_color, q.shoe_color, q.gender), ("gray", "white", "male"))
+        self.assertIsNone(parse_search_query("siyah ceketli kişi").lower_type)
+
+    def test_sentence_term_enters_score(self) -> None:
+        cfg = PipelineConfig(clip_enabled=False)
+        tr = _synthetic_track((25, 25, 30), (180, 75, 30))
+        q = parse_search_query("siyah ceketli")
+        hi = score_track(tr, q, None, cfg, sentence_p=0.9)
+        lo = score_track(tr, q, None, cfg, sentence_p=0.1)
+        self.assertIn("sentence_match", hi.score_breakdown)
+        self.assertGreater(hi.total_score, lo.total_score)
+
 
 if __name__ == "__main__":
     unittest.main()

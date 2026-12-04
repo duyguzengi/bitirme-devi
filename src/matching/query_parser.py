@@ -7,6 +7,12 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
 from src.config import (
+    HAIR_LENGTH_ALIASES,
+    HAT_NEGATIVE_TOKENS,
+    HAT_TOKENS,
+    LOWER_TYPE_ALIASES,
+    SHOE_TOKENS,
+    SLEEVE_ALIASES,
     AGE_ALIASES,
     BAG_ALIASES,
     COLOR_ALIASES,
@@ -51,10 +57,22 @@ class SearchQuery:
     gender: Optional[str] = None
     age_group: Optional[str] = None
     hair_tone: Optional[str] = None
+    lower_type: Optional[str] = None      # pants / shorts / skirt
+    sleeve: Optional[str] = None          # short / long
+    hair_length: Optional[str] = None     # short / long
+    hat: Optional[bool] = None            # True: sapkali, False: sapkasiz
+    hat_color: Optional[str] = None
+    shoe_color: Optional[str] = None
 
     def has_structured_constraints(self) -> bool:
         return any(
             [
+                self.lower_type,
+                self.sleeve,
+                self.hair_length,
+                self.hat is not None,
+                self.hat_color,
+                self.shoe_color,
                 self.bag_type,
                 self.bag_color,
                 self.upper_color,
@@ -85,6 +103,16 @@ def _match_role_token(token: str, next_token: str = "") -> Optional[str]:
                 return f"bag:{bag_cls}"
             if " " not in norm_alias and (token == norm_alias or token.startswith(norm_alias)):
                 return f"bag:{bag_cls}"
+
+    for h_tok in HAT_TOKENS:
+        norm_h = normalize_turkish(h_tok)
+        if token == norm_h or (len(norm_h) >= 4 and token.startswith(norm_h)):
+            return "hat"
+
+    for s_tok in SHOE_TOKENS:
+        norm_s = normalize_turkish(s_tok)
+        if token == norm_s or (len(norm_s) >= 4 and token.startswith(norm_s)):
+            return "shoes"
 
     for u_tok in UPPER_GARMENT_TOKENS:
         norm_u = normalize_turkish(u_tok)
@@ -128,6 +156,15 @@ def parse_search_query(text: str) -> SearchQuery:
     query.gender = _match_alias_group(norm, all_tokens, GENDER_ALIASES)
     query.age_group = _match_alias_group(norm, all_tokens, AGE_ALIASES)
     query.hair_tone = _match_alias_group(norm, all_tokens, HAIR_ALIASES)
+    query.lower_type = _match_alias_group(norm, all_tokens, LOWER_TYPE_ALIASES)
+    query.sleeve = _match_alias_group(norm, all_tokens, SLEEVE_ALIASES)
+    query.hair_length = _match_alias_group(norm, all_tokens, HAIR_LENGTH_ALIASES)
+    neg_hat = [normalize_turkish(t) for t in HAT_NEGATIVE_TOKENS]
+    pos_hat = [normalize_turkish(t) for t in HAT_TOKENS]
+    if any(t.startswith(n) for t in all_tokens for n in neg_hat):
+        query.hat = False
+    elif any(t == p or (len(p) >= 4 and t.startswith(p)) for t in all_tokens for p in pos_hat):
+        query.hat = True
 
     # Split into sub-clauses so adjacent attributes don't bleed across commas/conjunctions
     clauses = re.split(r"\b(?:ve|ile|and)\b|[,;+]", text.lower())
@@ -179,6 +216,10 @@ def parse_search_query(text: str) -> SearchQuery:
                     query.upper_color = color
                 elif best_role == "lower" and query.lower_color is None:
                     query.lower_color = color
+                elif best_role == "hat" and query.hat_color is None:
+                    query.hat_color = color
+                elif best_role == "shoes" and query.shoe_color is None:
+                    query.shoe_color = color
             else:
                 if color not in query.general_colors:
                     query.general_colors.append(color)

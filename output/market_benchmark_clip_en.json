@@ -1,0 +1,253 @@
+{
+  "model": "clip_en",
+  "probe_groups": [
+    "backpack",
+    "bag_any",
+    "gender",
+    "hair_length",
+    "hat",
+    "lower_color",
+    "lower_type",
+    "sleeve",
+    "upper_color"
+  ],
+  "A_attribute_accuracy": {
+    "upper_color": {
+      "n": 3057,
+      "majority_acc": 0.3075,
+      "clip_zero_shot": {
+        "acc": 0.7079,
+        "balanced_acc": 0.7256
+      },
+      "clip_probe": {
+        "acc": 0.7498,
+        "balanced_acc": 0.7477
+      },
+      "hsv_only": {
+        "acc": 0.5918,
+        "balanced_acc": 0.6305
+      },
+      "probe_hsv_fused(alpha=0.8)": {
+        "acc": 0.7687,
+        "balanced_acc": 0.7651
+      }
+    },
+    "lower_color": {
+      "n": 3168,
+      "majority_acc": 0.3993,
+      "clip_zero_shot": {
+        "acc": 0.3021,
+        "balanced_acc": 0.3418
+      },
+      "clip_probe": {
+        "acc": 0.5928,
+        "balanced_acc": 0.4982
+      },
+      "hsv_only": {
+        "acc": 0.4921,
+        "balanced_acc": 0.273
+      },
+      "probe_hsv_fused(alpha=0.4)": {
+        "acc": 0.6174,
+        "balanced_acc": 0.4611
+      }
+    },
+    "lower_type": {
+      "n": 3368,
+      "majority_acc": 0.56,
+      "clip_zero_shot": {
+        "acc": 0.7429,
+        "balanced_acc": 0.7413
+      },
+      "clip_probe": {
+        "acc": 0.853,
+        "balanced_acc": 0.876
+      }
+    },
+    "sleeve": {
+      "n": 3368,
+      "majority_acc": 0.9415,
+      "clip_zero_shot": {
+        "acc": 0.8729,
+        "balanced_acc": 0.823
+      },
+      "clip_probe": {
+        "acc": 0.8263,
+        "balanced_acc": 0.8387
+      }
+    },
+    "hair_length": {
+      "n": 3368,
+      "majority_acc": 0.6354,
+      "clip_zero_shot": {
+        "acc": 0.7458,
+        "balanced_acc": 0.6558
+      },
+      "clip_probe": {
+        "acc": 0.8515,
+        "balanced_acc": 0.8542
+      }
+    },
+    "gender": {
+      "n": 3368,
+      "majority_acc": 0.554,
+      "clip_zero_shot": {
+        "acc": 0.8747,
+        "balanced_acc": 0.8756
+      },
+      "clip_probe": {
+        "acc": 0.9059,
+        "balanced_acc": 0.9053
+      }
+    },
+    "hat": {
+      "n": 3368,
+      "majority_acc": 0.9691,
+      "clip_zero_shot": {
+        "acc": 0.8489,
+        "balanced_acc": 0.7638
+      },
+      "clip_probe": {
+        "acc": 0.8827,
+        "balanced_acc": 0.865
+      }
+    },
+    "bag_any": {
+      "n": 3368,
+      "majority_acc": 0.5962,
+      "clip_zero_shot": {
+        "acc": 0.5021,
+        "balanced_acc": 0.5811
+      },
+      "clip_probe": {
+        "acc": 0.7637,
+        "balanced_acc": 0.7643
+      }
+    },
+    "backpack": {
+      "n": 3368,
+      "majority_acc": 0.7494,
+      "clip_zero_shot": {
+        "acc": 0.7996,
+        "balanced_acc": 0.6581
+      },
+      "clip_probe": {
+        "acc": 0.7987,
+        "balanced_acc": 0.7951
+      }
+    }
+  },
+  "B_train_selection": {
+    "attributes_only": {
+      "mAP": 0.7111,
+      "rank1": 0.8655,
+      "rank5": 0.9601
+    },
+    "sentence_only": {
+      "mAP": 0.0944,
+      "rank1": 0.0999,
+      "rank5": 0.2463
+    },
+    "combined_w0.5": {
+      "mAP": 0.6735,
+      "rank1": 0.8455,
+      "rank5": 0.9587
+    },
+    "combined_w1.0": {
+      "mAP": 0.6378,
+      "rank1": 0.8389,
+      "rank5": 0.9507
+    },
+    "combined_w2.0": {
+      "mAP": 0.5786,
+      "rank1": 0.7976,
+      "rank5": 0.9481
+    },
+    "combined_w3.0": {
+      "mAP": 0.5318,
+      "rank1": 0.763,
+      "rank5": 0.9308
+    },
+    "combined_w5.0": {
+      "mAP": 0.4662,
+      "rank1": 0.7244,
+      "rank5": 0.9041
+    }
+  },
+  "B_chosen_sentence_weight": 0.5,
+  "B_text_query_retrieval_test": {
+    "attributes_only": {
+      "mAP": 0.5994,
+      "rank1": 0.7693,
+      "rank5": 0.9133
+    },
+    "sentence_only (Turkce tam cumle)": {
+      "mAP": 0.1008,
+      "rank1": 0.1173,
+      "rank5": 0.3533
+    },
+    "combined (combined_w0.5)": {
+      "mAP": 0.5696,
+      "rank1": 0.7227,
+      "rank5": 0.9107
+    },
+    "all_weights": {
+      "combined_w0.5": {
+        "mAP": 0.5696,
+        "rank1": 0.7227,
+        "rank5": 0.9107
+      },
+      "combined_w1.0": {
+        "mAP": 0.5361,
+        "rank1": 0.6893,
+        "rank5": 0.9067
+      },
+      "combined_w2.0": {
+        "mAP": 0.4804,
+        "rank1": 0.672,
+        "rank5": 0.8867
+      },
+      "combined_w3.0": {
+        "mAP": 0.4381,
+        "rank1": 0.6547,
+        "rank5": 0.8787
+      },
+      "combined_w5.0": {
+        "mAP": 0.385,
+        "rank1": 0.6253,
+        "rank5": 0.844
+      }
+    },
+    "queries": 750,
+    "turkish_parser_correct": "750/750",
+    "example_queries": [
+      "kısa kollu gri üstlü, kısa saçlı erkek",
+      "gri üstlü, uzun saçlı, sırt çantalı kadın",
+      "kısa kollu kırmızı üstlü, gri şortlu, kısa saçlı kişi",
+      "beyaz üstlü, gri şortlu, uzun saçlı, çantalı kişi",
+      "gri üstlü, kahverengi pantolonlu, çantalı erkek",
+      "mavi şortlu, kısa saçlı kişi"
+    ]
+  },
+  "C_reid": {
+    "hsv_stripe": {
+      "rank1": 0.1197,
+      "rank5": 0.2224,
+      "rank10": 0.2797,
+      "mAP": 0.0427,
+      "queries": 3368,
+      "top1_sim_when_correct_median": 0.8903,
+      "top1_sim_when_wrong_median": 0.8793
+    },
+    "clip_embedding": {
+      "rank1": 0.1936,
+      "rank5": 0.3364,
+      "rank10": 0.4091,
+      "mAP": 0.0583,
+      "queries": 3368,
+      "top1_sim_when_correct_median": 0.9052,
+      "top1_sim_when_wrong_median": 0.9043
+    }
+  },
+  "runtime_sec": 314.9
+}

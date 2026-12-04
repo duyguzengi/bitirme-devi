@@ -5,8 +5,14 @@ Skorlama mantigi (her aday iz / track icin):
        ust/alt renk : alpha * CLIP + (1 - alpha) * HSV        (fuzyon)
        canta        : CLIP linear probe, YOLO canta kaniti varsa yukari cekilir
        canta rengi  : CLIP sifir-atis (+ canta kesiti varsa HSV)
-       cinsiyet/yas/sac : CLIP (probe varsa probe)
+       alt giyim tipi (pantolon/sort/etek), kol boyu, sac boyu, sapka,
+       cinsiyet     : CLIP linear probe (Market-1501 gercek etiketleriyle egitildi)
+       ayakkabi/sapka rengi, yas : CLIP sifir-atis
+       TAM CUMLE    : cok dilli CLIP, Turkce tarifin tamami tek vektor; adaylar
+                      arasinda z-skoruna cevrilip sigmoid ile olasiliga donusur
        referans foto: CLIP gomulesi kosinus benzerligi -> [0,1]
+     Agirliklar ATTR_WEIGHTS'te: kiyafet ve kisi ozellikleri canta kadar (ya da
+     daha cok) onemlidir; canta tarifin yalnizca bir parcasidir.
   2. Toplam skor = agirlikli GEOMETRIK ortalama = exp( sum w*log p / sum w ).
      Bu bir "yumusak VE"dir: bir kisit kesin uyusmuyorsa (p~0.02) toplam skor
      dusuk kalir; aritmetik ortalamadaki gibi baska bir yuksek terim onu
@@ -27,6 +33,51 @@ from src.matching.clip_attributes import COLOR_CLASSES, CLIPAttributeModel
 from src.matching.color_analyzer import dominant_color, extract_person_regions, score_region_colors
 from src.matching.query_parser import SearchQuery, parse_search_query
 from src.tracking.person_tracker import PersonBagTracker, TrackedPerson, VideoIndexStats
+
+
+# Her kisitin geometrik ortalamadaki agirligi. Market-1501 testinde olculen
+# dogruluklarla uyumlu: guvenilir ozellik -> yuksek agirlik.
+ATTR_WEIGHTS: Dict[str, float] = {
+    "upper_color": 1.0, "lower_color": 1.0, "general_color": 0.8,
+    "lower_type": 0.9, "gender": 0.8, "hat": 0.8, "hair_length": 0.7, "sleeve": 0.6,
+    "bag": 0.8, "bag_color": 0.6, "shoe_color": 0.5, "hat_color": 0.5,
+    "age_group": 0.5, "hair_tone": 0.5, "reid_similarity": 1.5,
+}
+_TR_ATTR = {
+    "pants": "pantolon", "shorts": "şort", "skirt": "etek", "long": "uzun", "short": "kısa",
+    "male": "erkek", "female": "kadın",
+}
+_SENTENCE_DECOYS = [
+    "siyah montlu, mavi kot pantolonlu erkek", "beyaz tişörtlü, siyah etekli kadın",
+    "kırmızı üstlü, gri şortlu kişi", "sırt çantalı, uzun saçlı kadın",
+    "şapkalı, yeşil ceketli erkek", "sarı elbiseli kadın", "lacivert takım elbiseli adam",
+    "pembe kazaklı, beyaz pantolonlu kız",
+]
+
+
+def sentence_probabilities(
+    clip: Optional[CLIPAttributeModel], query_text: str, tracks: List[TrackedPerson], z_scale: float
+) -> Dict[int, float]:
+    """Tam Turkce cumle <-> iz gomulesi benzerligini adaylar arasinda olasiliga cevir.
+
+    Ham kosinus degerleri (~0.1-0.3) tek basina anlamsizdir; onemli olan bir izin
+    DIGERLERINE gore cumleye ne kadar daha yakin oldugudur. Bu yuzden z-skoru
+    alinir: p = sigmoid(z_scale * z). Az iz varsa dagilim, ayni izlerin rastgele
+    baska tariflere benzerlikleriyle genisletilir.
+    """
+    if clip is None or not clip.is_ready or not clip.multilingual or not query_text.strip():
+        return {}
+    embs = [(id(t), t.clip_embedding) for t in tracks if t.clip_embedding is not None]
+    if not embs:
+        return {}
+    E = np.stack([e for _, e in embs])
+    sims = E @ clip.encode_text([query_text])[0]
+    ref = sims
+    if len(sims) < 8:
+        ref = np.concatenate([sims, (E @ clip.encode_text(_SENTENCE_DECOYS).T).ravel()])
+    z = (sims - ref.mean()) / (ref.std() + 1e-6)
+    p = 1.0 / (1.0 + np.exp(-z_scale * z))
+    return {k: float(v) for (k, _), v in zip(embs, p)}
 
 
 @dataclass
@@ -126,6 +177,7 @@ def score_track(
     cfg: PipelineConfig,
     ref_embedding: Optional[np.ndarray] = None,
     use_enhanced: bool = True,
+    sentence_p: Optional[float] = None,
 ) -> SearchMatch:
     """Tek bir izi sorguya gore olasiliksal olarak skorla."""
     terms: List[Tuple[str, float, float]] = []  # (ad, olasilik, agirlik)
@@ -161,7 +213,7 @@ def score_track(
             reasons.append(f"Gece IR: {label.lower()} rengi degerlendirilmedi")
             continue
         p = fused[target]
-        terms.append((key, p, 1.0))
+        terms.append((key, p, ATTR_WEIGHTS[key]))
         if p >= 0.35:
             reasons.append(f"{label} {_TR.get(target, target)} ({p:.0%})")
 
@@ -177,7 +229,7 @@ def score_track(
             p = max(p, yolo_p)
             src = "yakinlastirma" if track.bag_source == "zoom" else "takip"
             reasons.append(f"YOLO canta: {track.best_bag_class} ({src})")
-        terms.append(("bag_presence", p, 1.0))
+        terms.append(("bag_presence", p, ATTR_WEIGHTS["bag"]))
         if p >= 0.5 and not track.has_explicit_bag:
             reasons.append(f"CLIP canta olasiligi ({p:.0%})")
 
@@ -189,31 +241,59 @@ def score_track(
             hsv_bag = score_region_colors(track.best_bag_crop_enhanced)
             v = np.array([hsv_bag[c] for c in COLOR_CLASSES]) + _EPS
             p = 0.5 * p + 0.5 * float(v[COLOR_CLASSES.index(query.bag_color)] / v.sum())
-        terms.append(("bag_color", p, 0.8))
+        terms.append(("bag_color", p, ATTR_WEIGHTS["bag_color"]))
         if p >= 0.35:
             reasons.append(f"Canta rengi {_TR.get(query.bag_color, query.bag_color)} ({p:.0%})")
 
     # ---- 4) Rolu belirsiz renkler ("kirmizi giyimli"): ust veya alttan buyugu
     if query.general_colors and not night_ir and upper_p and lower_p:
         for gc in query.general_colors:
-            terms.append((f"general_{gc}", max(upper_p[gc], lower_p[gc]), 0.8))
+            terms.append((f"general_{gc}", max(upper_p[gc], lower_p[gc]), ATTR_WEIGHTS["general_color"]))
 
-    # ---- 5) Cinsiyet / yas / sac: CLIP
-    for attr, group in (("gender", "gender"), ("age_group", "age"), ("hair_tone", "hair")):
-        target = getattr(query, attr)
+    # ---- 5) Kiyafet tipi ve kisi ozellikleri: CLIP (probe varsa probe)
+    hat_target = None if query.hat is None else ("yes" if query.hat else "no")
+    if query.hat_color is not None:
+        hat_target = "yes"  # "kirmizi sapkali" sapka varligini da ima eder
+    person_attrs = (
+        ("lower_type", "lower_type", query.lower_type, "Alt giyim tipi"),
+        ("sleeve", "sleeve", query.sleeve, "Kol boyu"),
+        ("hair_length", "hair_length", query.hair_length, "Saç boyu"),
+        ("hat", "hat", hat_target, "Şapka"),
+        ("gender", "gender", query.gender, "Cinsiyet"),
+        ("age_group", "age", query.age_group, "Yaş"),
+        ("hair_tone", "hair", query.hair_tone, "Saç rengi"),
+    )
+    for name, group, target, label in person_attrs:
         cp = clip_group(group)
         if target is None or cp is None or target not in cp:
             continue
         p = cp[target]
-        terms.append((attr, p, 0.7))
+        terms.append((name, p, ATTR_WEIGHTS[name]))
         if p >= 0.6:
-            reasons.append(f"{attr} = {target} ({p:.0%})")
+            reasons.append(f"{label}: {_TR_ATTR.get(target, target)} ({p:.0%})")
+
+    # ---- 5b) Ayakkabi / sapka rengi: CLIP sifir-atis (kucuk bolgeler, dusuk agirlik)
+    for name, group, target, label in (("shoe_color", "shoe_color", query.shoe_color, "Ayakkabı"),
+                                       ("hat_color", "hat_color", query.hat_color, "Şapka rengi")):
+        cp = clip_group(group)
+        if target is None or cp is None or night_ir or target not in cp:
+            continue
+        p = cp[target]
+        terms.append((name, p, ATTR_WEIGHTS[name]))
+        if p >= 0.35:
+            reasons.append(f"{label} {_TR.get(target, target)} ({p:.0%})")
+
+    # ---- 5c) Tam cumle eslestirme (cok dilli CLIP)
+    if sentence_p is not None and cfg.sentence_match_enabled and cfg.sentence_weight > 0:
+        terms.append(("sentence_match", sentence_p, cfg.sentence_weight))
+        if sentence_p >= 0.7:
+            reasons.append(f"Tarifin tamamı görüntüyle uyumlu ({sentence_p:.0%})")
 
     # ---- 6) Referans fotograf: CLIP gomulesi kosinus benzerligi
     if ref_embedding is not None and track.clip_embedding is not None:
         sim = float(np.dot(ref_embedding, track.clip_embedding))
         p = float(np.clip((sim - cfg.reid_sim_low) / (cfg.reid_sim_high - cfg.reid_sim_low), 0.0, 1.0))
-        terms.append(("reid_similarity", p, 1.5))
+        terms.append(("reid_similarity", p, ATTR_WEIGHTS["reid_similarity"]))
         if p >= 0.6:
             reasons.append(f"Referans fotograf benzerligi (cos={sim:.2f})")
 
@@ -293,11 +373,20 @@ class MultiCameraSearcher:
         if reference_image_bgr is not None and self.clip is not None and self.clip.is_ready:
             ref_emb = self.clip.mean_embedding(self.clip.encode_images([reference_image_bgr]))
 
+        if self.clip is not None and self.clip.is_ready:
+            for _, tr in indexed_tracks:
+                compute_track_embedding(tr, self.clip)
+        sent_p = (
+            sentence_probabilities(self.clip, query_text, [tr for _, tr in indexed_tracks], self.config.sentence_z_scale)
+            if self.config.sentence_match_enabled
+            else {}
+        )
+
         scored: List[Tuple[VideoSource, TrackedPerson, SearchMatch]] = []
         for src, tr in indexed_tracks:
-            if self.clip is not None and self.clip.is_ready:
-                compute_track_embedding(tr, self.clip)
-            m = score_track(tr, query, self.clip, self.config, ref_emb, self.config.color_constancy_enabled)
+            m = score_track(
+                tr, query, self.clip, self.config, ref_emb, self.config.color_constancy_enabled, sent_p.get(id(tr))
+            )
             if src.start_time is not None:
                 m.absolute_start_time = src.start_time + timedelta(seconds=m.start_sec)
                 m.absolute_end_time = src.start_time + timedelta(seconds=m.end_sec)

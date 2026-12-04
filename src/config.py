@@ -75,6 +75,24 @@ HAIR_ALIASES: Dict[str, Tuple[str, ...]] = {
     "dark": ("esmer", "siyah sacli", "siyah saçlı", "koyu sacli", "koyu saçlı", "kumral", "brunette", "dark-haired"),
 }
 
+# Alt giyim tipi (sira onemli: once sort/etek, sonra pantolon)
+LOWER_TYPE_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "shorts": ("sort", "şort", "bermuda", "shorts"),
+    "skirt": ("etek", "elbise", "skirt", "dress"),
+    "pants": ("pantolon", "jean", "esofman", "eşofman", "tayt", "pants", "trousers", "jeans"),
+}
+SLEEVE_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "short": ("kisa kollu", "kısa kollu", "kolsuz", "atlet", "short sleeve", "short sleeved"),
+    "long": ("uzun kollu", "long sleeve", "long sleeved"),
+}
+HAIR_LENGTH_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "long": ("uzun sacli", "uzun saçlı", "uzun sac", "uzun saç", "long hair", "long haired"),
+    "short": ("kisa sacli", "kısa saçlı", "kisa sac", "kısa saç", "short hair", "short haired"),
+}
+HAT_TOKENS: Tuple[str, ...] = ("sapka", "şapka", "bere", "kep", "hat", "cap", "beanie")
+HAT_NEGATIVE_TOKENS: Tuple[str, ...] = ("sapkasiz", "şapkasız", "hatless")
+SHOE_TOKENS: Tuple[str, ...] = ("ayakkabi", "ayakkabı", "bot", "cizme", "çizme", "sneaker", "shoe", "boots")
+
 # OpenCV HSV color ranges: list of ((H_min, S_min, V_min), (H_max, S_max, V_max))
 # OpenCV H in [0, 179], S in [0, 255], V in [0, 255].
 HSV_COLOR_RANGES: Dict[str, List[Tuple[Tuple[int, int, int], Tuple[int, int, int]]]] = {
@@ -112,7 +130,7 @@ class PipelineConfig:
     """Runtime hyperparameters for preprocessing, tracking, and matching."""
 
     weights_path: str = str(DEFAULT_WEIGHTS_PATH)
-    sample_fps: float = 4.0
+    sample_fps: float = 8.0  # 4 FPS hizli yuruyen kiside ByteTrack izini dogrulayamiyordu (kareler arasi IoU < 0.3)
     detection_conf: float = 0.30
     bag_conf: float = 0.22
     motion_gate_enabled: bool = True
@@ -127,6 +145,11 @@ class PipelineConfig:
     reid_enabled: bool = True
     clip_enabled: bool = True
     use_segmentation_mask: bool = True
+    # Tam cumle eslestirme (cok dilli CLIP): tarifin tamami tek vektor olarak gorunumle karsilastirilir
+    sentence_match_enabled: bool = True
+    sentence_weight: float = 0.5      # Yalniz cok dilli CLIP ile kullanilir. Market'te 0 ile 0.5 basabas (mAP 0.607 / 0.604);
+                                      # ayristiricinin yakalayamadigi tarifler ("cizgili gomlek") icin kucuk bir emniyet payi
+    sentence_z_scale: float = 1.5     # z-skoru -> olasilik: sigmoid(scale * z)
     top_k_frames: int = 5
     # Ikinci asama (ROI-zoom) canta tespiti
     zoom_bag_enabled: bool = True
