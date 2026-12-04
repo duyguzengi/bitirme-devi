@@ -161,7 +161,7 @@ def main() -> None:
         cross_reid = st.checkbox("Kameralar Arası Re-ID Yayılımı", value=True)
         min_score = st.slider("Minimum Eşleşme Skoru", 0.05, 0.85, 0.30, 0.05)
 
-        run_btn = st.button("🔍 Videoları Tara ve Ara", type="primary", use_container_width=True)
+        run_btn = st.button("🔍 Videoları Tara ve Ara", type="primary", width="stretch")
 
     if run_btn:
         if not sources:
@@ -247,7 +247,7 @@ def main() -> None:
                         st.image(
                             _bgr_to_rgb(m.person_crop_enhanced),
                             caption=f"Track #{m.track_id} ({m.total_score:.0%})",
-                            use_container_width=True,
+                            width="stretch",
                         )
                 with c2:
                     st.markdown(f"### {idx + 1}. {m.camera_name}")
@@ -268,14 +268,14 @@ def main() -> None:
                         st.image(
                             _bgr_to_rgb(m.frame_annotated),
                             caption=f"Tespit Karesi ({m.best_frame_sec:.1f}s)",
-                            use_container_width=True,
+                            width="stretch",
                         )
                     st.video(m.video_path, start_time=int(max(0, m.start_sec)))
                     if m.frame_raw is not None and m.frame_enhanced is not None:
                         with st.expander("Ön İşleme Karşılaştırması (Ham vs. White Balance + CLAHE)"):
                             p1, p2 = st.columns(2)
-                            p1.image(_bgr_to_rgb(m.frame_raw), caption="Ham Kare", use_container_width=True)
-                            p2.image(_bgr_to_rgb(m.frame_enhanced), caption="İyileştirilmiş Kare", use_container_width=True)
+                            p1.image(_bgr_to_rgb(m.frame_raw), caption="Ham Kare", width="stretch")
+                            p2.image(_bgr_to_rgb(m.frame_enhanced), caption="İyileştirilmiş Kare", width="stretch")
 
     with tab_route:
         st.subheader("Kronolojik Hareket Zaman Çizelgesi")
@@ -311,7 +311,7 @@ def main() -> None:
                     "İşlem Süresi (sn)": round(s.processing_seconds, 2),
                 }
             )
-        st.dataframe(rows, use_container_width=True)
+        st.dataframe(rows, width="stretch")
 
 
 if __name__ == "__main__":
