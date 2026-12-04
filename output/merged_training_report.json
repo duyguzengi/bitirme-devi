@@ -1,0 +1,18 @@
+{
+  "device": "mps",
+  "domains": {
+    "street": 804
+  },
+  "train_samples": 643,
+  "val_samples": 161,
+  "epochs": 25,
+  "best_metrics": {
+    "upper_acc": 0.9006,
+    "lower_acc": 0.9814,
+    "bag_present_acc": 1.0,
+    "bag_color_acc": 0.9677,
+    "gender_acc": 0.0,
+    "age_acc": 0.0
+  },
+  "weights_saved": "/Users/pc/Desktop/bitirme\u00f6devi2/weights/merged_attr_model.pt"
+}

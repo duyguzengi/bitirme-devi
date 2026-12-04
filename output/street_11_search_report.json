@@ -1,0 +1,1125 @@
+{
+  "query": {
+    "raw_text": "çanta, siyah ceket",
+    "bag_type": "any",
+    "bag_color": null,
+    "upper_color": "black",
+    "lower_color": null
+  },
+  "video_stats": [
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "sampled_frames": 398,
+      "motion_passed_frames": 398,
+      "motion_skipped_frames": 0,
+      "tracks_kept": 60,
+      "processing_seconds": 57.7
+    },
+    {
+      "camera_name": "Street_02_Pedestrian_Corridor",
+      "sampled_frames": 199,
+      "motion_passed_frames": 94,
+      "motion_skipped_frames": 105,
+      "tracks_kept": 8,
+      "processing_seconds": 9.43
+    },
+    {
+      "camera_name": "Street_03_Outdoor_Traffic_Pedestrians",
+      "sampled_frames": 216,
+      "motion_passed_frames": 103,
+      "motion_skipped_frames": 113,
+      "tracks_kept": 3,
+      "processing_seconds": 7.65
+    },
+    {
+      "camera_name": "Street_04_Walking_Pedestrians",
+      "sampled_frames": 244,
+      "motion_passed_frames": 114,
+      "motion_skipped_frames": 130,
+      "tracks_kept": 6,
+      "processing_seconds": 8.87
+    },
+    {
+      "camera_name": "Street_05_Walking_Pause",
+      "sampled_frames": 364,
+      "motion_passed_frames": 184,
+      "motion_skipped_frames": 180,
+      "tracks_kept": 6,
+      "processing_seconds": 13.8
+    },
+    {
+      "camera_name": "Street_06_Pedestrian_Single",
+      "sampled_frames": 697,
+      "motion_passed_frames": 338,
+      "motion_skipped_frames": 359,
+      "tracks_kept": 6,
+      "processing_seconds": 28.04
+    },
+    {
+      "camera_name": "Street_07_Store_Aisle_Crowd",
+      "sampled_frames": 262,
+      "motion_passed_frames": 246,
+      "motion_skipped_frames": 16,
+      "tracks_kept": 1,
+      "processing_seconds": 22.66
+    },
+    {
+      "camera_name": "Street_08_Classroom_Crowd",
+      "sampled_frames": 123,
+      "motion_passed_frames": 115,
+      "motion_skipped_frames": 8,
+      "tracks_kept": 4,
+      "processing_seconds": 25.33
+    },
+    {
+      "camera_name": "Street_09_Worker_Zone",
+      "sampled_frames": 304,
+      "motion_passed_frames": 263,
+      "motion_skipped_frames": 41,
+      "tracks_kept": 7,
+      "processing_seconds": 54.54
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "sampled_frames": 51,
+      "motion_passed_frames": 51,
+      "motion_skipped_frames": 0,
+      "tracks_kept": 25,
+      "processing_seconds": 19.93
+    },
+    {
+      "camera_name": "Street_11_Head_Pose_Pedestrians",
+      "sampled_frames": 573,
+      "motion_passed_frames": 180,
+      "motion_skipped_frames": 393,
+      "tracks_kept": 2,
+      "processing_seconds": 15.66
+    }
+  ],
+  "matches": [
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 6,
+      "start_sec": 0.0,
+      "end_sec": 10.25,
+      "total_score": 0.563,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.871,
+        "neural_attr": 0.606
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 87%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 4,
+      "start_sec": 0.0,
+      "end_sec": 1.25,
+      "total_score": 0.539,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.889,
+        "neural_attr": 0.517
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 89%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 10,
+      "start_sec": 0.0,
+      "end_sec": 5.75,
+      "total_score": 0.536,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.876,
+        "neural_attr": 0.523
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 88%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 20,
+      "start_sec": 0.0,
+      "end_sec": 7.5,
+      "total_score": 0.535,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.89,
+        "neural_attr": 0.505
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 89%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 9,
+      "start_sec": 0.0,
+      "end_sec": 0.5,
+      "total_score": 0.535,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.889,
+        "neural_attr": 0.505
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 89%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 108,
+      "start_sec": 32.6,
+      "end_sec": 40.2,
+      "total_score": 0.532,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.83,
+        "neural_attr": 0.56
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 83%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 3,
+      "start_sec": 0.0,
+      "end_sec": 10.25,
+      "total_score": 0.531,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.882,
+        "neural_attr": 0.501
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 88%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 12,
+      "start_sec": 0.0,
+      "end_sec": 1.5,
+      "total_score": 0.525,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.864,
+        "neural_attr": 0.502
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 86%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 85,
+      "start_sec": 17.6,
+      "end_sec": 28.6,
+      "total_score": 0.516,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.815,
+        "neural_attr": 0.528
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 82%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 21,
+      "start_sec": 4.0,
+      "end_sec": 5.0,
+      "total_score": 0.515,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.835,
+        "neural_attr": 0.505
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 83%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 230,
+      "start_sec": 79.0,
+      "end_sec": 79.4,
+      "total_score": 0.513,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.832,
+        "neural_attr": 0.503
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 83%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 133,
+      "start_sec": 40.6,
+      "end_sec": 45.8,
+      "total_score": 0.512,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.819,
+        "neural_attr": 0.512
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 82%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 175,
+      "start_sec": 59.4,
+      "end_sec": 61.6,
+      "total_score": 0.511,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.826,
+        "neural_attr": 0.503
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 83%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 37,
+      "start_sec": 7.4,
+      "end_sec": 15.2,
+      "total_score": 0.511,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.826,
+        "neural_attr": 0.502
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 83%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 196,
+      "start_sec": 68.8,
+      "end_sec": 72.0,
+      "total_score": 0.504,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.809,
+        "neural_attr": 0.502
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 81%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 139,
+      "start_sec": 46.2,
+      "end_sec": 62.8,
+      "total_score": 0.504,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.807,
+        "neural_attr": 0.503
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 81%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_06_Pedestrian_Single",
+      "track_id": 3,
+      "start_sec": 23.0,
+      "end_sec": 44.8,
+      "total_score": 0.503,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.808,
+        "neural_attr": 0.5
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 81%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 15,
+      "start_sec": 0.0,
+      "end_sec": 0.5,
+      "total_score": 0.502,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.79,
+        "neural_attr": 0.516
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 79%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 13,
+      "start_sec": 0.0,
+      "end_sec": 0.25,
+      "total_score": 0.501,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.8,
+        "neural_attr": 0.501
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 80%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 97,
+      "start_sec": 22.8,
+      "end_sec": 29.2,
+      "total_score": 0.5,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.796,
+        "neural_attr": 0.503
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 80%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_06_Pedestrian_Single",
+      "track_id": 6,
+      "start_sec": 74.8,
+      "end_sec": 86.6,
+      "total_score": 0.499,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.797,
+        "neural_attr": 0.5
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 80%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 8,
+      "start_sec": 0.0,
+      "end_sec": 8.75,
+      "total_score": 0.499,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.745,
+        "neural_attr": 0.555
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 75%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 103,
+      "start_sec": 29.8,
+      "end_sec": 33.6,
+      "total_score": 0.499,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.795,
+        "neural_attr": 0.5
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 80%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 93,
+      "start_sec": 22.0,
+      "end_sec": 31.4,
+      "total_score": 0.497,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.79,
+        "neural_attr": 0.501
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 79%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 50,
+      "start_sec": 11.6,
+      "end_sec": 22.4,
+      "total_score": 0.496,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.787,
+        "neural_attr": 0.502
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 79%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 75,
+      "start_sec": 16.2,
+      "end_sec": 17.6,
+      "total_score": 0.494,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.781,
+        "neural_attr": 0.502
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 78%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 16,
+      "start_sec": 0.0,
+      "end_sec": 9.5,
+      "total_score": 0.49,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.849,
+        "neural_attr": 0.417
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 85%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 19,
+      "start_sec": 0.0,
+      "end_sec": 10.25,
+      "total_score": 0.485,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.756,
+        "neural_attr": 0.502
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 76%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 22,
+      "start_sec": 4.2,
+      "end_sec": 15.4,
+      "total_score": 0.484,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.755,
+        "neural_attr": 0.501
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 75%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 24,
+      "start_sec": 0.0,
+      "end_sec": 0.25,
+      "total_score": 0.484,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.755,
+        "neural_attr": 0.5
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 75%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 174,
+      "start_sec": 57.2,
+      "end_sec": 72.6,
+      "total_score": 0.484,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.736,
+        "neural_attr": 0.519
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 74%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 107,
+      "start_sec": 31.8,
+      "end_sec": 40.2,
+      "total_score": 0.482,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.744,
+        "neural_attr": 0.506
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 74%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 22,
+      "start_sec": 0.0,
+      "end_sec": 5.5,
+      "total_score": 0.48,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.714,
+        "neural_attr": 0.533
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 71%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 168,
+      "start_sec": 53.2,
+      "end_sec": 79.4,
+      "total_score": 0.477,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.736,
+        "neural_attr": 0.501
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 74%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 29,
+      "start_sec": 0.75,
+      "end_sec": 5.25,
+      "total_score": 0.475,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.729,
+        "neural_attr": 0.502
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 73%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 142,
+      "start_sec": 46.4,
+      "end_sec": 58.8,
+      "total_score": 0.474,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.727,
+        "neural_attr": 0.501
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 73%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 27,
+      "start_sec": 0.0,
+      "end_sec": 3.0,
+      "total_score": 0.47,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.717,
+        "neural_attr": 0.5
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 72%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 215,
+      "start_sec": 73.2,
+      "end_sec": 76.4,
+      "total_score": 0.469,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.713,
+        "neural_attr": 0.5
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 71%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 115,
+      "start_sec": 35.8,
+      "end_sec": 39.0,
+      "total_score": 0.467,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.741,
+        "neural_attr": 0.465
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 74%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 74,
+      "start_sec": 16.0,
+      "end_sec": 17.0,
+      "total_score": 0.467,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.705,
+        "neural_attr": 0.503
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 70%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 86,
+      "start_sec": 17.8,
+      "end_sec": 20.8,
+      "total_score": 0.454,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.668,
+        "neural_attr": 0.506
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 67%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 2,
+      "start_sec": 0.0,
+      "end_sec": 1.75,
+      "total_score": 0.452,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.668,
+        "neural_attr": 0.5
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 67%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 5,
+      "start_sec": 0.6,
+      "end_sec": 2.4,
+      "total_score": 0.449,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.614,
+        "neural_attr": 0.551
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 61%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 57,
+      "start_sec": 12.4,
+      "end_sec": 14.8,
+      "total_score": 0.446,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.651,
+        "neural_attr": 0.502
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 65%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 220,
+      "start_sec": 76.6,
+      "end_sec": 79.4,
+      "total_score": 0.446,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.657,
+        "neural_attr": 0.494
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 66%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 28,
+      "start_sec": 0.0,
+      "end_sec": 0.25,
+      "total_score": 0.434,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.621,
+        "neural_attr": 0.498
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 62%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 40,
+      "start_sec": 8.2,
+      "end_sec": 17.2,
+      "total_score": 0.432,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.59,
+        "neural_attr": 0.526
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 59%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 102,
+      "start_sec": 28.8,
+      "end_sec": 39.4,
+      "total_score": 0.432,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.685,
+        "neural_attr": 0.423
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 68%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 3,
+      "start_sec": 0.0,
+      "end_sec": 0.2,
+      "total_score": 0.424,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.59,
+        "neural_attr": 0.501
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 59%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_05_Walking_Pause",
+      "track_id": 50,
+      "start_sec": 56.0,
+      "end_sec": 67.0,
+      "total_score": 0.422,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.584,
+        "neural_attr": 0.504
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 58%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_04_Walking_Pedestrians",
+      "track_id": 30,
+      "start_sec": 37.0,
+      "end_sec": 41.5,
+      "total_score": 0.422,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.575,
+        "neural_attr": 0.513
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 58%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 29,
+      "start_sec": 5.6,
+      "end_sec": 6.8,
+      "total_score": 0.406,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.392,
+        "neural_attr": 0.664
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 39%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 17,
+      "start_sec": 0.0,
+      "end_sec": 0.25,
+      "total_score": 0.405,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.559,
+        "neural_attr": 0.479
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 56%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 109,
+      "start_sec": 34.0,
+      "end_sec": 40.2,
+      "total_score": 0.404,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.537,
+        "neural_attr": 0.502
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 54%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 204,
+      "start_sec": 70.0,
+      "end_sec": 79.4,
+      "total_score": 0.404,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.518,
+        "neural_attr": 0.52
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 52%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 98,
+      "start_sec": 22.8,
+      "end_sec": 32.2,
+      "total_score": 0.403,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.525,
+        "neural_attr": 0.51
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 53%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 132,
+      "start_sec": 40.6,
+      "end_sec": 52.0,
+      "total_score": 0.401,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.525,
+        "neural_attr": 0.504
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 53%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 199,
+      "start_sec": 69.2,
+      "end_sec": 79.4,
+      "total_score": 0.38,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.634,
+        "neural_attr": 0.327
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 63%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 5,
+      "start_sec": 0.0,
+      "end_sec": 8.75,
+      "total_score": 0.374,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.47,
+        "neural_attr": 0.486
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 47%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 81,
+      "start_sec": 17.0,
+      "end_sec": 28.4,
+      "total_score": 0.361,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.425,
+        "neural_attr": 0.497
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 43%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 46,
+      "start_sec": 10.4,
+      "end_sec": 11.2,
+      "total_score": 0.36,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.351,
+        "neural_attr": 0.573
+      },
+      "reasons": [
+        "Genel kisi takibi"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_10_Crowd_Analytics",
+      "track_id": 11,
+      "start_sec": 0.0,
+      "end_sec": 6.0,
+      "total_score": 0.359,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.357,
+        "neural_attr": 0.562
+      },
+      "reasons": [
+        "Genel kisi takibi"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_02_Pedestrian_Corridor",
+      "track_id": 60,
+      "start_sec": 33.5,
+      "end_sec": 34.0,
+      "total_score": 0.358,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.413,
+        "neural_attr": 0.499
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 41%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Street_01_TownCentre_CCTV",
+      "track_id": 2,
+      "start_sec": 0.0,
+      "end_sec": 36.4,
+      "total_score": 0.356,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.415,
+        "neural_attr": 0.494
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 41%)"
+      ],
+      "is_night_ir": false
+    }
+  ]
+}

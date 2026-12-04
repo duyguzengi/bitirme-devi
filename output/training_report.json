@@ -1,0 +1,20 @@
+{
+  "device": "mps",
+  "detector_weights": "/Users/pc/Desktop/bitirme\u00f6devi2/weights/yolo11s.pt",
+  "raw_street_crops": 293,
+  "augmented_total_samples": 879,
+  "train_samples": 704,
+  "val_samples": 175,
+  "epochs": 25,
+  "best_mean_val_acc": 0.9371,
+  "final_epoch": {
+    "epoch": 25,
+    "train_loss": 0.2104,
+    "val_loss": 0.6694,
+    "upper_acc": 0.9086,
+    "lower_acc": 0.9429,
+    "bag_present_acc": 0.9771,
+    "bag_color_acc": 0.9143
+  },
+  "weights_saved": "/Users/pc/Desktop/bitirme\u00f6devi2/weights/pedestrian_attr_model.pt"
+}

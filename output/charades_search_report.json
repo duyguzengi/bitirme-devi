@@ -1,0 +1,166 @@
+{
+  "query": {
+    "raw_text": "çanta, siyah ceket",
+    "bag_type": "any",
+    "bag_color": null,
+    "upper_color": "black",
+    "lower_color": null
+  },
+  "video_stats": [
+    {
+      "camera_name": "1FX8Q",
+      "sampled_frames": 106,
+      "motion_passed_frames": 106,
+      "motion_skipped_frames": 0,
+      "tracks_kept": 2,
+      "processing_seconds": 8.64
+    },
+    {
+      "camera_name": "CDULZ",
+      "sampled_frames": 130,
+      "motion_passed_frames": 130,
+      "motion_skipped_frames": 0,
+      "tracks_kept": 1,
+      "processing_seconds": 7.83
+    },
+    {
+      "camera_name": "T56KO",
+      "sampled_frames": 133,
+      "motion_passed_frames": 110,
+      "motion_skipped_frames": 23,
+      "tracks_kept": 3,
+      "processing_seconds": 5.86
+    },
+    {
+      "camera_name": "T5ECU",
+      "sampled_frames": 118,
+      "motion_passed_frames": 117,
+      "motion_skipped_frames": 1,
+      "tracks_kept": 2,
+      "processing_seconds": 6.01
+    },
+    {
+      "camera_name": "WISO0",
+      "sampled_frames": 143,
+      "motion_passed_frames": 143,
+      "motion_skipped_frames": 0,
+      "tracks_kept": 6,
+      "processing_seconds": 7.45
+    },
+    {
+      "camera_name": "YSKX3",
+      "sampled_frames": 70,
+      "motion_passed_frames": 70,
+      "motion_skipped_frames": 0,
+      "tracks_kept": 1,
+      "processing_seconds": 4.08
+    }
+  ],
+  "matches": [
+    {
+      "camera_name": "WISO0",
+      "track_id": 9,
+      "start_sec": 28.78,
+      "end_sec": 30.78,
+      "total_score": 0.529,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.851
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 85%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "WISO0",
+      "track_id": 16,
+      "start_sec": 34.53,
+      "end_sec": 35.03,
+      "total_score": 0.52,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.834
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 83%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "T5ECU",
+      "track_id": 2,
+      "start_sec": 0.0,
+      "end_sec": 30.93,
+      "total_score": 0.512,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.821
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 82%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "YSKX3",
+      "track_id": 1,
+      "start_sec": 0.0,
+      "end_sec": 16.59,
+      "total_score": 0.479,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.762
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 76%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "T56KO",
+      "track_id": 18,
+      "start_sec": 11.51,
+      "end_sec": 12.76,
+      "total_score": 0.414,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.645
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 64%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "T5ECU",
+      "track_id": 1,
+      "start_sec": 0.0,
+      "end_sec": 6.4,
+      "total_score": 0.387,
+      "score_breakdown": {
+        "bag_presence": 0.12,
+        "upper_color": 0.596
+      },
+      "reasons": [
+        "Ust giyim uyumu (black: 60%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "1FX8Q",
+      "track_id": 1,
+      "start_sec": 0.0,
+      "end_sec": 28.0,
+      "total_score": 0.352,
+      "score_breakdown": {
+        "bag_presence": 0.66,
+        "upper_color": 0.11
+      },
+      "reasons": [
+        "Canta tespiti: handbag"
+      ],
+      "is_night_ir": false
+    }
+  ]
+}

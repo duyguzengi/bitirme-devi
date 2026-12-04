@@ -1,0 +1,74 @@
+{
+  "query": {
+    "raw_text": "kırmızı sırt çantalı, siyah ceketli kişi",
+    "bag_type": "backpack",
+    "bag_color": "red",
+    "upper_color": "black",
+    "lower_color": null
+  },
+  "video_stats": [
+    {
+      "camera_name": "Camera_01_Meydan_Gunduz",
+      "sampled_frames": 38,
+      "motion_passed_frames": 29,
+      "motion_skipped_frames": 9,
+      "tracks_kept": 1,
+      "processing_seconds": 3.36
+    },
+    {
+      "camera_name": "Camera_02_Sokak_SariIsik",
+      "sampled_frames": 38,
+      "motion_passed_frames": 22,
+      "motion_skipped_frames": 16,
+      "tracks_kept": 1,
+      "processing_seconds": 1.19
+    },
+    {
+      "camera_name": "Camera_03_Istasyon_GeceIR",
+      "sampled_frames": 38,
+      "motion_passed_frames": 29,
+      "motion_skipped_frames": 9,
+      "tracks_kept": 2,
+      "processing_seconds": 1.1
+    }
+  ],
+  "matches": [
+    {
+      "camera_name": "Camera_01_Meydan_Gunduz",
+      "track_id": 10000,
+      "start_sec": 2.4,
+      "end_sec": 7.73,
+      "total_score": 0.487,
+      "score_breakdown": {
+        "bag_presence": 0.55,
+        "bag_color": 0.6,
+        "upper_color": 0.519,
+        "reid_similarity": 0.306
+      },
+      "reasons": [
+        "Sirt/omuz bolgesinde olasi canta rengi",
+        "Canta rengi uyumu (red: 60%)",
+        "Ust giyim uyumu (black: 52%)"
+      ],
+      "is_night_ir": false
+    },
+    {
+      "camera_name": "Camera_02_Sokak_SariIsik",
+      "track_id": 3,
+      "start_sec": 3.73,
+      "end_sec": 6.67,
+      "total_score": 0.379,
+      "score_breakdown": {
+        "bag_presence": 0.55,
+        "bag_color": 0.622,
+        "upper_color": 0.078,
+        "reid_similarity": 0.23
+      },
+      "reasons": [
+        "Sirt/omuz bolgesinde olasi canta rengi",
+        "Canta rengi uyumu (red: 62%)"
+      ],
+      "is_night_ir": false
+    }
+  ]
+}

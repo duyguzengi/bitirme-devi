@@ -1,0 +1,159 @@
+"""Unit tests for preprocessing, query parsing, color analysis, association, and Re-ID."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from src.matching.clip_matcher import build_clip_prompt
+from src.matching.color_analyzer import dominant_color, extract_person_regions, score_region_colors
+from src.matching.demographic_analyzer import analyze_demographics
+from src.matching.query_parser import parse_search_query
+from src.matching.reid_embedder import VisualReIDEmbedder
+from src.preprocessing.color_constancy import (
+    compute_sharpness,
+    enhance_frame,
+    gray_world_white_balance,
+    is_night_ir_frame,
+)
+from src.preprocessing.motion_gate import MotionGate
+from src.tracking.person_tracker import associate_bags_to_persons
+
+
+class TestPreprocessing(unittest.TestCase):
+    def test_motion_gate_skips_static_frames(self) -> None:
+        gate = MotionGate(min_area_ratio=0.003, warmup_frames=4)
+        bg = np.full((180, 320, 3), 120, dtype=np.uint8)
+        for _ in range(6):
+            res = gate.evaluate(bg)
+        self.assertFalse(res.has_motion)
+
+        moving = bg.copy()
+        cv2.rectangle(moving, (100, 40), (160, 150), (20, 30, 220), -1)
+        res_move = gate.evaluate(moving)
+        self.assertTrue(res_move.has_motion)
+        self.assertGreater(res_move.motion_ratio, 0.003)
+
+    def test_night_ir_detection(self) -> None:
+        gray_img = np.full((120, 160, 3), 110, dtype=np.uint8)
+        is_ir, p95 = is_night_ir_frame(gray_img, saturation_threshold=28.0)
+        self.assertTrue(is_ir)
+        self.assertLess(p95, 5.0)
+
+        color_img = gray_img.copy()
+        cv2.rectangle(color_img, (40, 30), (90, 90), (20, 20, 230), -1)
+        is_ir_col, p95_col = is_night_ir_frame(color_img, saturation_threshold=28.0)
+        self.assertFalse(is_ir_col)
+        self.assertGreater(p95_col, 100.0)
+
+    def test_white_balance_and_sharpness(self) -> None:
+        sharp = np.zeros((100, 100, 3), dtype=np.uint8)
+        cv2.rectangle(sharp, (20, 20), (80, 80), (255, 255, 255), 3)
+        blurred = cv2.GaussianBlur(sharp, (15, 15), 5.0)
+        self.assertGreater(compute_sharpness(sharp), compute_sharpness(blurred))
+
+        warm = np.full((100, 100, 3), (60, 140, 220), dtype=np.uint8)
+        balanced = gray_world_white_balance(warm)
+        enh = enhance_frame(warm)
+        self.assertEqual(balanced.shape, warm.shape)
+        self.assertEqual(enh.shape, warm.shape)
+        # Blue channel should be boosted relative to raw warm cast
+        self.assertGreater(float(balanced[:, :, 0].mean()), float(warm[:, :, 0].mean()))
+
+
+class TestQueryAndMatching(unittest.TestCase):
+    def test_turkish_query_parser(self) -> None:
+        q = parse_search_query("kırmızı sırt çantalı, siyah ceketli ve mavi kot pantolonlu kişi")
+        self.assertEqual(q.bag_type, "backpack")
+        self.assertEqual(q.bag_color, "red")
+        self.assertEqual(q.upper_color, "black")
+        self.assertEqual(q.lower_color, "blue")
+
+    def test_english_query_parser(self) -> None:
+        q = parse_search_query("red backpack black jacket blue jeans")
+        self.assertEqual(q.bag_type, "backpack")
+        self.assertEqual(q.bag_color, "red")
+        self.assertEqual(q.upper_color, "black")
+        self.assertEqual(q.lower_color, "blue")
+
+    def test_color_analyzer_detects_red_and_blue(self) -> None:
+        red_patch = np.full((64, 64, 3), (20, 20, 225), dtype=np.uint8)
+        blue_patch = np.full((64, 64, 3), (210, 60, 20), dtype=np.uint8)
+        self.assertEqual(dominant_color(red_patch)[0], "red")
+        self.assertEqual(dominant_color(blue_patch)[0], "blue")
+        self.assertGreater(score_region_colors(red_patch)["red"], 0.7)
+
+    def test_person_region_slicing_and_reid(self) -> None:
+        person = np.zeros((200, 90, 3), dtype=np.uint8)
+        person[25:95, :] = (25, 25, 30)      # black jacket
+        person[95:185, :] = (180, 75, 30)    # blue pants
+        regions = extract_person_regions(person)
+        self.assertEqual(dominant_color(regions["upper"])[0], "black")
+        self.assertEqual(dominant_color(regions["lower"])[0], "blue")
+
+        reid = VisualReIDEmbedder(use_cnn_backbone=False)
+        emb1 = reid.embed(person)
+        emb2 = reid.embed(cv2.GaussianBlur(person, (3, 3), 0.5))
+        other = np.full((200, 90, 3), (220, 220, 220), dtype=np.uint8)
+        emb_other = reid.embed(other)
+        self.assertGreater(reid.cosine_similarity(emb1, emb2), reid.cosine_similarity(emb1, emb_other))
+
+    def test_turkish_demographic_query_and_analyzer(self) -> None:
+        q1 = parse_search_query("kırmızı tişörtlü sarışın genç kadın")
+        self.assertEqual(q1.upper_color, "red")
+        self.assertEqual(q1.hair_tone, "blonde")
+        self.assertEqual(q1.age_group, "young")
+        self.assertEqual(q1.gender, "female")
+
+        q2 = parse_search_query("yaşlı esmer erkek")
+        self.assertEqual(q2.age_group, "elderly")
+        self.assertEqual(q2.hair_tone, "dark")
+        self.assertEqual(q2.gender, "male")
+
+        q3 = parse_search_query("mavi çantalı çocuk")
+        self.assertEqual(q3.age_group, "child")
+        self.assertEqual(q3.bag_color, "blue")
+
+        blonde_person = np.full((200, 80, 3), (40, 40, 40), dtype=np.uint8)
+        blonde_person[5:38, 20:60] = (90, 210, 240)  # golden-blonde head ROI
+        demo = analyze_demographics(blonde_person, person_box_height=110, median_video_height=200.0)
+        self.assertGreater(demo["hair_tone"]["blonde"], demo["hair_tone"]["dark"])
+        self.assertGreater(demo["age_group"]["child"], 0.55)
+
+    def test_segmentation_mask_excludes_background_and_clip_prompt(self) -> None:
+        # Image is mostly green background, with a pure red foreground person mask in center
+        img = np.full((64, 64, 3), (30, 200, 30), dtype=np.uint8)
+        img[16:48, 20:44] = (20, 20, 225)
+        fg_mask = np.zeros((64, 64), dtype=np.uint8)
+        fg_mask[16:48, 20:44] = 1
+
+        masked_scores = score_region_colors(img, center_focus=False, fg_mask=fg_mask)
+        self.assertGreater(masked_scores["red"], 0.75)
+        self.assertLess(masked_scores["green"], 0.25)
+
+        q = parse_search_query("kırmızı sırt çantalı sarışın kadın")
+        prompt = build_clip_prompt(q)
+        self.assertIn("blonde", prompt)
+        self.assertIn("woman", prompt)
+        self.assertIn("red backpack", prompt)
+
+    def test_bag_person_association(self) -> None:
+        persons = {1: (50, 40, 130, 240), 2: (300, 40, 380, 240)}
+        bags = [
+            ("backpack", (58, 85, 105, 145), 0.85),   # belongs to person 1
+            ("suitcase", (450, 180, 510, 245), 0.90), # stray bag far away
+        ]
+        assigned = associate_bags_to_persons(persons, bags)
+        self.assertIn(1, assigned)
+        self.assertNotIn(2, assigned)
+        self.assertEqual(assigned[1][0], "backpack")
+
+
+if __name__ == "__main__":
+    unittest.main()

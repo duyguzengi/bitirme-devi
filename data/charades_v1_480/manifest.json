@@ -1,0 +1,44 @@
+[
+  {
+    "id": "T56KO",
+    "file": "/Users/pc/Desktop/bitirmeödevi2/data/charades_v1_480/T56KO.mp4",
+    "descriptions": "A person walks into view and picks up some clothes from a chair.  The person then takes off some clothes.;A person picks up some clothes from off a chair seat and walks out of the room.  They walk back into the room and undress.  They put a jacket on a bed.;A person walks to a chair, picks up two items from the chair's seat and walks away with the items. Then the person returns and stands behind the chair, removes their jacket, sets it down and walks away again.",
+    "length": "33.04",
+    "scene": "Bedroom"
+  },
+  {
+    "id": "WISO0",
+    "file": "/Users/pc/Desktop/bitirmeödevi2/data/charades_v1_480/WISO0.mp4",
+    "descriptions": "A person sits on the couch then fixes a picture on the shelf and grabs a bag;A person sits down on a couch and then stands up and picks up a backpack and then sits down on the couch again.",
+    "length": "35.58",
+    "scene": "Living room"
+  },
+  {
+    "id": "CDULZ",
+    "file": "/Users/pc/Desktop/bitirmeödevi2/data/charades_v1_480/CDULZ.mp4",
+    "descriptions": "A person is standing in front of a door drinking a beverage, than they pick up a bag of groceries and big it into the kitchen.;A person takes a sip from a glass multiple times, then picks up a bag and walks into a kitchen and places the bag down.",
+    "length": "30.33",
+    "scene": "Entryway (A hall that is generally located at the entrance of a house)"
+  },
+  {
+    "id": "1FX8Q",
+    "file": "/Users/pc/Desktop/bitirmeödevi2/data/charades_v1_480/1FX8Q.mp4",
+    "descriptions": "A person sitting down on the floor throws something in a small purse, then zips up the purse and stands up to walk away.;A person sitting on the floor is playing with a purse and then the person stands up and proceeds to leave the room.",
+    "length": "28.12",
+    "scene": "Home Office / Study (A room in a house used for work)"
+  },
+  {
+    "id": "YSKX3",
+    "file": "/Users/pc/Desktop/bitirmeödevi2/data/charades_v1_480/YSKX3.mp4",
+    "descriptions": "A person looks under a mattress and pats the bed.  This person picks up a pillow, and throws it on the bed.;A person is in a bedroom.  The person is fixing the bed. After the person cleans up his bed, the person leaves.",
+    "length": "16.62",
+    "scene": "Bedroom"
+  },
+  {
+    "id": "T5ECU",
+    "file": "/Users/pc/Desktop/bitirmeödevi2/data/charades_v1_480/T5ECU.mp4",
+    "descriptions": "A person leaves the room holding an umbrella while another person drinks water and looks out the window;Two people are standing by the window one person is drinking a glass of water the other person is holding a vacuum and waving that person walks away.",
+    "length": "31.29",
+    "scene": "Living room"
+  }
+]
