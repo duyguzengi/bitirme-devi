@@ -18,14 +18,14 @@ Bu ayrımın nedeni: 10 dakikalık bir videoyu işlemek dakikalar sürer, ama i�
                                   ROI-zoom çanta tespiti (2. aşama, sadece çantasız izler)
                                                                                  │
                                                                                  ▼
-                      Her iz için Top-5 en net kesit ─► CLIP ─► 512 boyutlu vektör
+   Her iz için Top-5 en net kesit ─► CLIP (tüm vücut + üst + alt bölge) ─► 1536 boyutlu kişi vektörü
                                                                                  │
  "uzun saçlı, siyah etekli kadın" ─► Türkçe ayrıştırıcı ─► {renkler, alt tip, saç, ...}
                                                                                  │
                                                                                  ▼
         Her kısıt için olasılık (CLIP probe + HSV füzyonu) ─► Geometrik ortalama ─► Sıralama
                                                                                  │
-                                               Kameralar arası Re-ID ─► Kronolojik rota
+                     Öğrenilmiş Re-ID (LDA izdüşümü, kalibre eşikler) ─► Kronolojik rota
 ```
 
 Aşağıda bir videonun sistemde izlediği yol adım adım anlatılmaktadır.
@@ -36,7 +36,7 @@ Aşağıda bir videonun sistemde izlediği yol adım adım anlatılmaktadır.
 
 | Kaynak | Ne işe yarıyor |
 |---|---|
-| `data/demo_cameras/` | Yapay demo videolar (`generate_demo_videos.py`). YOLO, Ultralytics'in örnek fotoğraflarındaki kişileri kırpar; kişilerin üst ve alt kısımları boyanır, isteğe bağlı kırmızı çanta yapıştırılır ve sahte bir sokak arka planında yürütülür. Üç kamera: gündüz, sarı ışık, gece IR. Kontrollü deney için; gerçekçi değil. |
+| `data/demo_cameras/` | Üç kameralı kontrollü demo (`scripts/generate_demo_videos.py`). Market-1501'deki **gerçek kişi fotoğrafları** GrabCut ile arka plandan ayrılır ve gerçek CCTV videolarından çıkarılan **zamansal medyan arka planların** üstünde, derinliğe göre ölçeklenerek yürütülür. Hedef kişi (Market kimliği 0075: kırmızı tişört, siyah pantolon, sırt çantası, kadın) üç kamerada da görünür; her kamerada 1–2 dikkat dağıtıcı kişi vardır. Işık: gündüz, sarı sodyum ışığı, gece IR. Kimin hangi saniyelerde göründüğü `ground_truth.json`'a yazılır; `src/eval/demo_check.py` sistemin sonucunu bununla otomatik karşılaştırır. |
 | `data/street_cameras/` | 11 gerçek CCTV videosu (TownCentre, koridor, mağaza vb.). Uçtan uca demo için. |
 | `data/market1501/` | 6 kameralı, 1.501 kimlikli gerçek kişi kesitleri ve her kimlik için insan eliyle verilmiş 27 öznitelik etiketi (Market-1501-Attribute). Ölçüm ve eğitim için. |
 
@@ -171,6 +171,7 @@ Her ID için video boyunca şu bilgiler biriktirilir:
 - **Laplacian keskinliği:** Kişi kesiti gri tona çevrilir ve **Laplacian operatörü** (ikinci türev, kenar dedektörü) uygulanır. Sonucun **varyansı** keskinliği ölçer: keskin görüntüde kenarlar sert olduğu için varyans yüksek, bulanık görüntüde düşüktür.
     - **En net kare** saklanır (tam kare, işaretlenmiş kare, kesit). Arayüzde gösterilen görüntü budur.
     - **Top-K (K=5) en net kesit** saklanır; her biri için iyileştirilmiş kesit, maske ve ham kesit tutulur. Tek kareye güvenmek yerine birden fazla karenin ortalamasını almak, bir karedeki kötü pozun (arkası dönük, bulanık) etkisini azaltır.
+    - **Örtüşmeye duyarlı seçim:** Kişinin kutusu başka bir kişinin kutusuyla kendi alanının **%15'inden** fazla örtüşüyorsa o karenin keskinlik puanı 0,01 ile çarpılır. Böylece iki kişinin yan yana geçtiği karedeki (kesitte iki kişinin kıyafeti karışır) görüntü, temiz bir kare varken asla seçilmez.
 - **Çanta gözlemleri:** Her karede bağlanan çantalar kaydedilir. `bag_ratio` = çanta görülen kare / toplam kare.
 
 Video bitince çok kısa izler elenir: süresi 0,5 saniyenin altında olan **ve** yalnızca 1 kez görülen izler gürültü sayılır.
@@ -214,7 +215,7 @@ Girdi örneği: *"kırmızı sırt çantalı, siyah ceketli ve mavi kot pantolon
 4. **Her parçada kelimeleri sınıflandırmak:**
     - **Rol kelimeleri:** çanta türleri ("sırt çantası" gibi iki kelimelikler dahil), üst giyim (ceket, mont, tişört...), alt giyim (pantolon, etek, şort...), **şapka** ve **ayakkabı** (ayakkabı, bot, spor ayakkabı...).
     - **Renk kelimeleri:** kırmızı, bordo, lacivert...
-    - **Önek eşleme:** "ceketli" kelimesi "ceket" ile başladığı için eşleşir. Türkçenin eklemeli yapısı (-li, -lı, -lu) için basit ama etkili bir kök bulma yöntemi.
+    - **Ek-duyarlı kök eşleme:** "ceketli" kelimesi "ceket" ile başlar ve kalan kısım ("li") izin verilen Türkçe eklerden biri olduğu için eşleşir. Yalnızca "ile başlıyor mu?" diye bakmak hataya yol açıyordu: "**bey**az" kelimesi "bey" (erkek) olarak, "etek**siz**" de etek olarak okunuyordu. Artık kökten sonra gelen parça izinli ek listesinde olmalı (ya da kök en az 5 harfli ve kalan en fazla 4 harf olmalı); **-sız/-siz/-suz/-süz** olumsuzluk eki ise eşleşmeyi reddeder.
 5. **Rengi rolüne bağlamak:** Her renk, aynı parçadaki **en yakın rol kelimesine** bağlanır. Türkçede sıfat isimden önce geldiği için ("kırmızı çanta"), renkten **sonra gelen** isme küçük bir öncelik verilir (uzaklıktan 0,25 düşülür). Uzaklık 3,5'tan büyükse renk "genel renk" sayılır ("kırmızı giyimli" gibi).
 
 Çıktı: `{bag_type: backpack, bag_color: red, upper: black, lower: blue, lower_type: pants, gender: female}`
@@ -299,11 +300,14 @@ P(renk_i) = exp(100 · cos_i) / Σ_j exp(100 · cos_j)
 
 Aynı yöntem şu başlıklar için de uygulanır: alt giyim tipi (pantolon/şort/etek), kol boyu, saç boyu, şapka var/yok, çanta var/yok, sırt çantası, cinsiyet, yaş, saç rengi, çanta rengi, **ayakkabı rengi** ve **şapka rengi**. Öznitelik başlıklarının cümleleri her iki modelde de İngilizcedir: denemede çok dilli model bile tek tek özellikler için İngilizce cümlelerle daha isabetli sonuç verdi.
 
-**Her iz için tek vektör:** Top-5 ham kesitin CLIP vektörlerinin **ortalaması** alınıp normalize edilir. Bu işlem indeksleme sırasında bir kez yapılır; arama sırasında yalnızca bir matris çarpımı kalır.
+**Her iz için tek kişi vektörü (bölgesel CLIP):** Her kesit CLIP'e **üç kez** verilir: tüm vücut, üst bölge (boyun %0–55) ve alt bölge (%45–100). Üç 512'lik vektör yan yana eklenerek **1536 boyutlu** kişi vektörü oluşur. Top-5 kesitin vektörlerinin ortalaması alınır ve her 512'lik blok ayrı ayrı normalize edilir. Bu işlem indeksleme sırasında bir kez yapılır; arama sırasında yalnızca matris çarpımları kalır.
+
+- **Neden bölgeler:** Tüm vücut vektörü "kırmızı" bilgisini içerir ama kırmızının üstte mi altta mı olduğunu iyi ayırmaz (12.4). Alt bölge vektörü yalnızca bacakları gördüğü için alt giyim rengini doğrudan taşır.
+- **CLIP renk düzeltilmiş kesiti görür:** Gray World + CLAHE uygulanmış kesit kullanılır (sarı ışıkta kırmızı tişört turuncuya kaymasın diye). Referans fotoğrafa da aynı düzeltme uygulanır ki iki taraf aynı koşulda karşılaştırılsın.
 
 ### 12.4 Sıfır-Atışın Zayıflığı
 
-Ölçümde ortaya çıktı: CLIP tüm kişiye tek bir vektör verdiği için **alt giyim rengini üst giyim rengiyle karıştırıyor**. Alt renkte doğruluğu **%30**; her kişiye "siyah" demek bile %40 verir.
+Ölçümde ortaya çıktı: CLIP tüm kişiye tek bir vektör verdiği için **alt giyim rengini üst giyim rengiyle karıştırıyor**. Alt renkte doğruluğu **%30**; her kişiye "siyah" demek bile %40 verir. Çözüm iki adımlı: gerçek etiketle eğitilen probe'lar (Aşama 13) ve yukarıdaki bölgesel vektör. İkisi birlikte alt rengi **%66,1**'e çıkardı.
 
 ### 12.5 Tam Cümle Eşleştirme (Çok Dilli CLIP)
 
@@ -325,16 +329,16 @@ z = (benzerlik − ortalama) / standart_sapma        p_cümle = sigmoid(1,5 · z
 
 Dosya: `src/train/train_clip_probe.py`
 
-**Fikir:** CLIP'in yaklaşık 150 milyon parametresi **dondurulur** (hiç değişmez). Onun ürettiği 512 boyutlu vektörlerin üstüne her öznitelik için **tek katmanlı lojistik regresyon** eğitilir.
+**Fikir:** CLIP'in yaklaşık 150 milyon parametresi **dondurulur** (hiç değişmez). Onun ürettiği vektörlerin üstüne her öznitelik için **tek katmanlı lojistik regresyon** eğitilir. Her öznitelik için iki girdi denenir: yalnız tüm vücut vektörü (512) ya da bölgesel kişi vektörü (1536); hangisi doğrulamada daha iyiyse o kullanılır.
 
 **Adımlar:**
 
-1. Market-1501 eğitim bölümündeki **12.936 görüntü** (751 kimlik) CLIP'ten geçirilir ve vektörler önbelleğe yazılır (`output/cache/`).
+1. Market-1501 eğitim bölümündeki **12.936 görüntü** (751 kimlik) tüm vücut, üst ve alt bölge olarak CLIP'ten geçirilir ve vektörler önbelleğe yazılır (`output/cache/`).
 2. Etiketler, Market-1501-Attribute'un **insan eliyle verilmiş** etiketleridir: 8 üst renk, 9 alt renk, **alt giyim tipi** (pantolon/şort/etek), **kol boyu**, **saç boyu**, **şapka**, çanta, sırt çantası, cinsiyet. Toplam 9 başlık (`scripts/prepare_market_attributes.py` ham etiketleri bu başlıklara çevirir).
 3. **Lojistik regresyon:** Renkler ve alt giyim tipi için `P(sınıf) = softmax(W·x + b)` (çok sınıflı), şapka/çanta/cinsiyet için `P(var) = sigmoid(w·x + b)` (ikili). Model, 512 boyutlu uzayda örneğin "alt giyim rengi bilgisinin hangi yönde durduğunu" öğrenir.
 4. **Kimlik bazlı doğrulama ayrımı:** Kimliklerin %20'si doğrulama için ayrılır.
     - **Neden görüntüler rastgele bölünmedi:** Aynı kişinin farklı kameralardan görüntüleri hem eğitime hem doğrulamaya düşerdi. Model kişiyi ezberleyip doğrulamada yüksek başarı gösterirdi. Buna **veri sızıntısı (data leakage)** denir.
-5. **Düzenlileştirme (C) seçimi:** 0,3 ile 100 arasındaki değerler denenir. C büyüdükçe model veriye daha sıkı uyar, küçüldükçe ağırlıklar daha fazla sınırlanır (aşırı öğrenme frenlenir).
+5. **Düzenlileştirme (C) seçimi:** 0,3, 1, 3, 10 ve 30 değerleri denenir (girdi türü × sınıf ağırlığı × C ızgarası). C büyüdükçe model veriye daha sıkı uyar, küçüldükçe ağırlıklar daha fazla sınırlanır (aşırı öğrenme frenlenir).
 6. **Sınıf ağırlığı ve dengeli doğruluk:** Şapka gibi nadir özelliklerde (kişilerin yalnızca %3'ü şapkalı) "kimse şapkalı değil" diyen model **%97 doğru** görünür ama işe yaramaz. İlk denemede şapka probe'u tam olarak bunu yaptı. Çözüm:
     - Model seçimi düz doğrulukla değil, **dengeli doğrulukla** (her sınıfın isabet oranının ortalaması) yapılır.
     - `class_weight="balanced"` seçeneği de denenir: nadir sınıftaki hata, sınıfın seyrekliği oranında daha pahalı sayılır.
@@ -345,17 +349,19 @@ Dosya: `src/train/train_clip_probe.py`
 
 **Sözlükte olmayan renkler:** Market'te "turuncu üst" gibi bir etiket yoktur. Böyle bir renk sorulursa `best_probs()` fonksiyonu o renk için sıfır-atış olasılığını kullanır.
 
-| Öznitelik | Doğrulama dengeli doğruluğu (ayrılmış kimlikler, İngilizce CLIP) |
-|---|---|
-| Üst giyim rengi | %74,2 |
-| Alt giyim rengi | %46,6 |
-| Alt giyim tipi | %82,9 |
-| Kol boyu | %70,7 |
-| Saç boyu | %86,7 |
-| Şapka | %69,9 |
-| Çanta var mı | %74,5 |
-| Sırt çantası | %79,6 |
-| Cinsiyet | %91,4 |
+| Öznitelik | Seçilen girdi | Doğrulama dengeli doğruluğu (yalnız tüm vücut → seçilen) |
+|---|---|---|
+| Üst giyim rengi | bölgesel | %74,2 → **%77,6** |
+| Alt giyim rengi | bölgesel | %46,6 → **%51,5** |
+| Alt giyim tipi | bölgesel | %82,9 → **%83,7** |
+| Kol boyu | tüm vücut | %70,7 |
+| Saç boyu | tüm vücut | %86,8 |
+| Şapka | tüm vücut | %69,9 |
+| Çanta var mı | bölgesel | %74,5 |
+| Sırt çantası | bölgesel | %79,5 |
+| Cinsiyet | bölgesel | %91,4 → **%92,9** |
+
+Kol boyu, saç ve şapka için bölgesel girdi kazanç getirmedi; sistem bunu kendisi ölçüp tüm vücut vektöründe kaldı.
 
 ---
 
@@ -367,9 +373,9 @@ Renk için iki bağımsız bilgi kaynağı vardır: HSV (piksel tabanlı) ve CLI
 p_renk = α · p_CLIP + (1 − α) · p_HSV
 ```
 
-- α değeri **eğitim bölümünün doğrulama kimliklerinde** taranır ve en iyisi seçilir: üst renk için **α = 0,8**, alt renk için **α = 0,4**.
+- α değeri **eğitim bölümünün doğrulama kimliklerinde** taranır ve en iyisi seçilir: üst renk için **α = 1,0** (bölgesel probe artık tek başına yeterli, HSV katkısı kalmadı), alt renk için **α = 0,6**.
 - Test verisine bakılarak α seçilseydi sonuçlar olduğundan iyi görünürdü ("test setine kopya çekmek").
-- **Neden işe yarıyor:** İki yöntem farklı hatalar yapar. HSV, alt bölgeyi geometrik olarak ayırdığı için üst rengi alta yansıtmaz; CLIP ise ışık ve doku değişimlerine dayanıklıdır. Füzyon her iki renkte de iki yöntemin tek başına verdiği sonuçtan daha iyidir.
+- **Neden işe yarıyor:** İki yöntem farklı hatalar yapar. HSV, alt bölgeyi geometrik olarak ayırdığı için üst rengi alta yansıtmaz; CLIP ise ışık ve doku değişimlerine dayanıklıdır. Alt renkte füzyon hâlâ iki yöntemin tek başına verdiği sonuçtan daha iyidir (%63,5 → %66,1); üst renkte bölgesel probe HSV'nin katkısını gereksiz kıldı.
 
 ---
 
@@ -391,7 +397,7 @@ Fonksiyon: `score_track()` — tarifteki her kısıt için bir olasılık hesapl
 | Ayakkabı / şapka rengi | CLIP sıfır-atış (küçük bölgeler, daha az güvenilir) | 0,5 |
 | Yaş / saç rengi | CLIP sıfır-atış | 0,5 |
 | Tam cümle (yalnız çok dilli CLIP) | z-skoru + sigmoid (Aşama 12.5) | 0,5 |
-| Referans fotoğraf | CLIP kosinüs benzerliği; 0,85–0,96 aralığı 0–1'e taşınır | 1,5 |
+| Referans fotoğraf | Öğrenilmiş Re-ID benzerliği; kalibre edilmiş [düşük, yüksek] = [0,22, 0,62] aralığı 0–1'e taşınır (Aşama 16) | 1,5 |
 
 **Ağırlıklar neye göre:** Bir özellik ne kadar güvenilir ölçülüyorsa (Aşama 18) ağırlığı o kadar yüksektir. Çanta artık kıyafet ve kişi özelliklerinden daha önemli değildir; YOLO'nun çanta kanıtı yalnızca çanta kısıtı varsa devreye girer.
 
@@ -406,30 +412,64 @@ skor = exp( Σ w_i · log(p_i) / Σ w_i )
 - Aritmetik ortalama: (0,9 + 0,02) / 2 = **0,46**. Kişi yine üst sıralara çıkar; eski sistemin "herkes siyah ceket %88" sorunu buydu.
 - Geometrik ortalama: √(0,9 × 0,02) = **0,13**. Kişi doğru biçimde elenir.
 
-Gece IR izlerinde renk terimleri hiç eklenmez; ama kıyafet tipi, saç, şapka ve cinsiyet renk gerektirmediği için gece de çalışır. Ayrıca her sonuç için insan tarafından okunabilir bir **"Nedenler"** listesi üretilir: "Üst giyim siyah (%82)", "Alt giyim tipi: etek (%91)", "Saç boyu: uzun (%88)" gibi.
+**Gece IR izleri:** Renk görüntüden doğrulanamaz. Renk terimleri silinseydi geometrik ortalama yalnızca kolay kısıtlardan hesaplanır ve gece adayları yapay olarak yükselirdi (ölçümde gece kamerasındaki yanlış kişi listenin başına çıktı). Bu yüzden her renk kısıtı **nötr 0,5** olasılıkla girer ("bilinmiyor"); kıyafet tipi, saç, şapka ve cinsiyet renk gerektirmediği için normal hesaplanır. Referans fotoğraf da IR izleriyle **gri tona çevrilerek** karşılaştırılır (aynı kip). Ayrıca her sonuç için insan tarafından okunabilir bir **"Nedenler"** listesi üretilir: "Üst giyim siyah (%82)", "Alt giyim tipi: etek (%91)", "Saç boyu: uzun (%88)" gibi.
 
 ---
 
-## AŞAMA 16 — Kameralar Arası Re-ID Yayılımı ve Rota
+## AŞAMA 16 — Öğrenilmiş Re-ID, Kameralar Arası Yayılım ve Rota
 
 **Re-ID (yeniden tanıma):** Farklı kameralarda aynı kişiyi bulmak.
 
-- **Referans fotoğraf verildiyse:** Fotoğrafın CLIP vektörü ile her izin vektörü arasındaki kosinüs benzerliği skora 1,5 ağırlıkla katılır.
-- **Fotoğraf verilmediyse (yayılım):** En yüksek skorlu aday (skor en az 0,5) "çapa" seçilir. **Başka kameralardaki** izlerden çapaya benzerliği en az **0,94** olanların skoru yükseltilir:
+### 16.1 Neden ham CLIP yetmedi
+
+Ham CLIP vektörleriyle Market'te Rank-1 yalnızca **%19,4** idi. Doğru eşleşmelerin benzerlik medyanı 0,905, yanlışlarınki 0,904: CLIP iki farklı insanı da "tişörtlü yaya" diye aynı yere koyuyordu. CLIP *ne* olduğunu öğrenmiş, *kim* olduğunu değil.
+
+### 16.2 LDA izdüşümü (Fisher Doğrusal Ayırtaç Analizi)
+
+Dosya: `src/train/train_clip_probe.py` → `train_reid()`; ağırlık: `weights/reid_proj_clip_en.npz`
+
+- Market eğitim bölümündeki 751 kimliğin 1536 boyutlu kişi vektörleri kullanılır. **Her kimlik bir sınıftır.**
+- LDA, **sınıf içi saçılmayı küçülten, sınıflar arası saçılmayı büyüten** doğrusal izdüşümü bulur: aynı kişinin farklı kameralardaki görüntülerini birbirine yaklaştıran, farklı kişileri uzaklaştıran yönler.
+- 1536 boyuttan **64 boyuta** inilir. **Büzülme (shrinkage = 0,3)** kovaryans tahminini kararlı kılar (751 sınıf, 1536 boyut için veri azdır).
+- Boyut (64/128/192) ve büzülme (0,3/0,5/0,7) **doğrulama kimliklerinde** seçildi; test kimliklerine hiç bakılmadı.
+- Kullanım: `re-id vektörü = normalize((x − ortalama) · W)`; iki iz arasındaki benzerlik bu vektörlerin kosinüsüdür.
+- Sonuç (test): Rank-1 **%19,4 → %71,1**, mAP **0,058 → 0,487** (Aşama 18-C). Derin öğrenmeli bir Re-ID ağı eğitmeden, saniyeler süren tek bir doğrusal adımla.
+
+### 16.3 Benzerliği olasılığa çevirmek (kalibrasyon)
+
+Ham kosinüs "0,4" tek başına bir şey söylemez. Doğrulama kimliklerinin **farklı kameralardaki** çiftlerinden üç eşik ölçülür:
+
+| Eşik | Tanım | Değer |
+|---|---|---|
+| düşük | Farklı kişi çiftlerinin %90'ı bunun altında | 0,22 |
+| yüksek | Aynı kişi çiftlerinin medyanı | 0,62 |
+| kameralar arası | Farklı kişi çiftlerinin %99,5'i bunun altında | 0,55 |
 
 ```
-yeni_skor = 0,5 · kendi_skoru + 0,5 · çapa_skoru · benzerlik
+p_aynı = kırp( (benzerlik − düşük) / (yüksek − düşük), 0, 1 )
 ```
 
-- Amaç: Kişi Kamera 2'de çantasını arkaya almış olsa bile görünüşü çapaya benzediği için yakalanır.
-- **Eşiğin kalibrasyonu:** Market ölçümü, CLIP benzerliklerinin 0,90 civarında sıkıştığını gösterdi (doğru eşleşmelerin medyanı 0,905, yanlışların 0,904). İlk konan 0,80 eşiği neredeyse herkesi geçirirdi; bu yüzden eşik 0,94'e çekildi.
+- **Referans fotoğraf verildiyse:** Fotoğraf da aynı bölgesel vektöre ve LDA'ya sokulur; `p_aynı` skora 1,5 ağırlıkla girer.
+- **Fotoğraf verilmediyse (yayılım):** Tarife güçlü uyan, **gece IR olmayan** adaylar (skor ≥ 0,5 ve en iyinin %80'i) "çapa" olur. Başka kameralardaki bir izin çapaya benzerliği kameralar arası eşiği (0,55) geçerse skoru yükseltilir:
 
-**Rota çıkarımı:**
+```
+yeni_skor = max( kendi_skoru , 0,5 · kendi_skoru + 0,5 · çapa_skoru · p_aynı )
+```
 
-1. Skoru en az 0,30 olan adaylar sıralanır.
-2. Her kamerada skoru en az 0,45 olan **en iyi** aday seçilir.
-3. Bu adaylar **mutlak saate** göre sıralanır: kameranın başlangıç saati + videodaki saniye.
-4. Çıktı örneği: "14:05:12 Meydan → 14:16:40 Sokak → 14:31:02 İstasyon".
+- Amaç: Kişi Kamera 2'de çantasını arkaya almış ya da sarı ışık altında rengi bozulmuş olsa bile görünüşü çapaya benzediği için yakalanır.
+- **Neden IR çapa olamaz:** Gece IR'de renk doğrulanmadığı için yanlış kişi kolayca üst sıraya çıkabilir; ondan yayılım yapmak yanlışı diğer kameralara taşır.
+
+### 16.4 Rota çıkarımı (`select_route()`)
+
+1. Genel en iyi adayın skoru alt sınırın (0,45) altındaysa rota **boş** döner: "kimseyi güvenle bulamadım" demek yanlış kişiyi göstermekten iyidir.
+2. **Doğrulanmış çapa** seçilir: gece IR olmayan, alt sınırı geçen en iyi aday.
+3. Her kamera için bir aday seçilir. Aday şu üç koşuldan birini sağlamalı:
+    - çapanın kendisi olmak, **ya da**
+    - tarife güçlü uymak: skor ≥ 0,45 **ve** ≥ en iyi skorun %70'i, **ya da**
+    - çapayla **aynı kişi** olmak (`p_aynı ≥ 0,5`) ve skorun minimum skoru geçmesi.
+   Bir kamerada birden fazla aday varsa, çapayla aynı kişi olan tercih edilir; sonra skora bakılır.
+4. Seçilenler **mutlak saate** göre sıralanır: kameranın başlangıç saati + videodaki saniye.
+5. Çıktı örneği: "14:00:03 Dış alan (gündüz) → 14:10:03 Depo (sarı ışık)".
 
 ---
 
@@ -461,17 +501,19 @@ Dosya: `src/eval/market_benchmark.py`
 
 ### A) Öznitelik Doğruluğu (3.368 test sorgu görüntüsü, İngilizce CLIP)
 
-| Öznitelik | Çoğunluk tabanı | HSV | CLIP sıfır-atış | CLIP probe | Probe + HSV |
+| Öznitelik | Çoğunluk tabanı | HSV | CLIP sıfır-atış | CLIP probe (bölgesel) | Probe + HSV |
 |---|---|---|---|---|---|
-| Üst renk | %30,8 | %59,2 | %70,8 | %75,0 | **%76,9** |
-| Alt renk | %39,9 | %49,2 | %30,2 | %59,3 | **%61,7** |
-| Alt giyim tipi | %56,0 | – | %74,3 | **%85,3** (dengeli %87,6) | – |
+| Üst renk | %30,8 | %59,2 | %70,8 | **%78,0** | %78,0 (α = 1,0) |
+| Alt renk | %39,9 | %49,2 | %30,2 | %63,5 | **%66,1** |
+| Alt giyim tipi | %56,0 | – | %74,3 | **%86,1** (dengeli %88,6) | – |
 | Kol boyu | %94,2 (dengeli %50) | – | %87,3 (dengeli %82,3) | %82,6 (dengeli **%83,9**) | – |
-| Saç boyu | %63,5 | – | %74,6 | **%85,2** | – |
+| Saç boyu | %63,5 | – | %74,6 | **%85,1** | – |
 | Şapka | %96,9 (dengeli %50) | – | %84,9 (dengeli %76,4) | %88,3 (dengeli **%86,5**) | – |
-| Cinsiyet | %55,4 | – | %87,5 | **%90,6** | – |
-| Çanta var mı | %59,6 | – | %50,2 | **%76,4** | – |
-| Sırt çantası | %74,9 | – | %80,0 | **%79,9** (dengeli %79,5) | – |
+| Cinsiyet | %55,4 | – | %87,5 | **%91,6** | – |
+| Çanta var mı | %59,6 | – | %50,2 | **%76,8** | – |
+| Sırt çantası | %74,9 | – | %80,0 | **%80,8** (dengeli %80,9) | – |
+
+Bölgesel vektörden önceki sürümle karşılaştırma: üst renk %76,9 → %78,0, alt renk %61,7 → %66,1, alt giyim tipi %85,3 → %86,1, cinsiyet %90,6 → %91,6.
 
 **Okuma örneği:** Kol boyunda çoğunluk tabanı %94 görünür, çünkü neredeyse herkes kısa kolludur; ama uzun kolluların hiçbirini bulamaz (dengeli %50). Probe'un düz doğruluğu daha düşük (%82,6) olsa da her iki sınıfı da tanır (dengeli %83,9). Arama için önemli olan budur: "uzun kollu" diye aranan kişi bulunabilmelidir.
 
@@ -483,48 +525,68 @@ Her test kimliğinin **gerçek etiketlerinden** rastgele 2–4 özellik seçilip
 - *"gri üstlü, uzun saçlı, sırt çantalı kadın"*
 - *"mavi şortlu, kısa saçlı kişi"*
 
-Tarifteki **bütün** özellikleri taşıyan kimlikler doğru sayılır. Türkçe ayrıştırıcı 750 tarifin 750'sini doğru çözümledi. Cümle ağırlığı eğitim bölümünde seçildi, test bölümünde raporlanır.
+Tarifteki **bütün** özellikleri taşıyan kimlikler doğru sayılır. Türkçe ayrıştırıcı 750 tarifin 750'sini doğru çözümledi. Cümle ağırlığı eğitim bölümünde seçildi, test bölümünde raporlanır. Çok dilli CLIP satırları bölgesel vektörden önceki sürümde ölçüldü (o model için bölgesel probe ve LDA eğitilmedi).
 
 | Yöntem | mAP | Rank-1 | Rank-5 |
 |---|---|---|---|
 | Rastgele sıralama | ~0,02 | – | – |
 | Yalnız tam cümle, İngilizce CLIP | 0,101 | %11,7 | %35,3 |
 | Yalnız tam cümle, **çok dilli CLIP** | 0,253 | %33,3 | %65,7 |
-| Öznitelik puanlaması, İngilizce CLIP (**varsayılan sistem**) | 0,599 | **%76,9** | %91,3 |
-| Öznitelik puanlaması, çok dilli CLIP | **0,607** | %73,9 | %92,7 |
-| Öznitelik + tam cümle (0,5), çok dilli CLIP | 0,604 | %73,9 | **%93,3** |
+| Öznitelik puanlaması, İngilizce CLIP, önceki sürüm (tek vektör) | 0,599 | %76,9 | %91,3 |
+| Öznitelik puanlaması, çok dilli CLIP (tek vektör) | 0,607 | %73,9 | %92,7 |
+| Öznitelik + tam cümle (0,5), çok dilli CLIP (tek vektör) | 0,604 | %73,9 | %93,3 |
+| **Öznitelik puanlaması, İngilizce CLIP, bölgesel (varsayılan sistem)** | **0,651** | **%78,3** | **%96,4** |
 
 **Yorum:**
 
 - Çok dilli CLIP Türkçe cümleyi İngilizce CLIP'ten **2,5 kat** daha iyi anlıyor (0,10 → 0,25). Ama tam cümle tek başına, öznitelik tabanlı puanlamanın çok gerisinde kalıyor: bir cümlenin bütününü tek vektöre sıkıştırmak, "alt giyim *siyah*, üst giyim *beyaz*" gibi rol bilgisini kaybettiriyor.
-- Öznitelik puanlamasına cümle terimini eklemek Market'te kayda değer kazanç getirmedi; eğitim bölümünde en iyi ağırlık 0 ile 0,5 başabaş çıktı. Bu yüzden terim, ayrıştırıcının yakalayamadığı ifadeler için küçük bir emniyet payı olarak (0,5) tutuldu.
-- İki CLIP modeli öznitelik puanlamasında başabaş (mAP 0,599 / 0,607); farkı belirleyen Re-ID oldu (C).
+- Öznitelik puanlamasına cümle terimini eklemek Market'te kazanç getirmedi; İngilizce CLIP'te eğitim bölümünde en iyi ağırlık **0** çıktı. Cümle terimi yalnızca çok dilli modelde, ayrıştırıcının yakalayamadığı ifadeler ("çizgili gömlek" gibi) için bir emniyet payı olarak açılır.
+- Bölgesel vektör, metinle aramada mAP'i 0,599'dan 0,651'e, Rank-5'i %91,3'ten %96,4'e çıkardı: 750 tariften 723'ünde doğru kişi ilk 5'te.
 
 ### C) Kameralar Arası Re-ID (Market standart protokolü: 3.368 sorgu × 19.732 galeri)
 
 Aynı kimliğin aynı kameradaki görüntüleri galeriden çıkarılır; yalnızca gerçekten farklı kameradan eşleşmeler sayılır.
 
-| Yöntem | Rank-1 | Rank-5 | mAP |
-|---|---|---|---|
-| HSV şerit tanımlayıcı | %12,0 | %22,2 | 0,043 |
-| Çok dilli CLIP görüntü vektörü | %13,0 | %26,3 | 0,038 |
-| **İngilizce CLIP görüntü vektörü** | **%19,4** | **%33,6** | **0,058** |
+| Yöntem | Rank-1 | Rank-5 | Rank-10 | mAP |
+|---|---|---|---|---|
+| HSV şerit tanımlayıcı | %12,0 | %22,2 | %28,0 | 0,043 |
+| Çok dilli CLIP görüntü vektörü | %13,0 | %26,3 | – | 0,038 |
+| İngilizce CLIP görüntü vektörü (ham) | %19,4 | %33,6 | %40,9 | 0,058 |
+| **Bölgesel CLIP + LDA izdüşümü (varsayılan sistem)** | **%71,1** | **%86,9** | **%91,5** | **0,487** |
 
-**Yorum:** CLIP kimlik ayırt etmek için eğitilmediğinden Re-ID sınırlıdır (bu veride özel Re-ID modelleri %90'ın üzerine çıkar). Yine de referans fotoğrafla arama ve kameralar arası yayılım bu vektöre dayandığı için İngilizce CLIP **varsayılan model** seçildi. Çok dilli model `CLIP_MODEL=mclip` ile açılabilir.
+**Yorum:** Ham CLIP kimlik ayırt etmek için eğitilmediğinden Re-ID'de zayıftı. LDA, CLIP'in dondurulmuş vektörlerini yalnızca bir doğrusal izdüşümle kimlik ayırt eden bir uzaya taşıdı: Rank-1 3,7 kat, mAP 8,4 kat arttı. Literatürdeki derin Re-ID ağları (OSNet vb.) bu veride %90'ın üzerine çıkar; aradaki fark, uçtan uca eğitilmiş ağırlıklar ile tek doğrusal katman arasındaki farktır.
+
+### D) Uçtan Uca Demo Kontrolü (`src/eval/demo_check.py`)
+
+Üç demo kamerası indekslenir, her iz zaman örtüşmesiyle `ground_truth.json`'daki gerçek kişiye eşlenir ve sistemin cevabı otomatik puanlanır. Tarif: *"kırmızı tişörtlü, siyah pantolonlu, sırt çantalı kadın"*.
+
+| Mod | Kamerada 1. sıra doğru | Rota kesinliği | Rota kapsaması |
+|---|---|---|---|
+| Yalnız tarif | 2/3 | 2/2 | 2/3 |
+| Tarif + referans fotoğraf | **3/3** | 2/2 | 2/3 |
+
+- Gündüz ve sarı ışık kameralarında hedef kişi her iki modda da 1. sırada; rotaya giren her adım doğru kişi (**kesinlik %100**).
+- Gece IR kamerasında yalnız tarifle dikkat dağıtıcı kişi hedefin hemen önünde (0,33 / 0,30): renk görülemediği için iki kişi ayırt edilemiyor. Referans fotoğrafla hedef 1. sıraya çıkıyor (0,37 / 0,36), ama fark çok küçük ve alt sınırın altında olduğu için sistem gece adımını rotaya **eklemiyor**. Bu bilinçli bir tercih: yanlış adım eklemek, eksik adımdan daha zararlıdır.
 
 ### Yan Bulgular
 
 - Eski CNN'in raporda %93 görünen doğruluğu gerçek etiketlerde %33–45'e düştü. Çünkü etiketleri sistemin kendi HSV kuralı üretmişti; model kuralı taklit etmeyi öğrenmişti. Bu, **dairesel eğitimin** somut kanıtıdır.
 - Eski cinsiyet sezgisi ("renk doygunluğu yüksekse kadın") %55,3 aldı; her kişiye aynı cevabı vermek %55,4 alıyor. Yani hiçbir bilgi taşımıyor.
 - "Daha büyük, çok dilli model" her şeyi iyileştirmedi: Türkçe anlamada belirgin üstün, görüntüden kimlik ayırt etmede belirgin zayıf. Model seçimi ölçümle yapılmalıdır.
+- Gece IR'de renk kısıtlarını silmek skoru şişiriyordu; nötr 0,5 ile girmek gece adaylarının yapay biçimde öne geçmesini durdurdu.
+- Ayrıştırıcının basit önek eşlemesi "beyaz"ı "bey" (erkek) olarak okuyordu; bu hata değerlendirme sorgularını da etkiliyordu. Ek-duyarlı eşlemeden sonra B değerlendirmesi yeniden koşuldu.
 
 ---
 
 ## Sınırlılıklar
 
 - Çok uzak kameralarda (kişi 80 pikselden küçük) YOLO çantayı zoom ile de kaçırabiliyor.
-- Kameralar arası Re-ID zayıf (Rank-1 %19,4); CLIP kimlik ayırt etmek için eğitilmedi. Gelecek çalışma: OSNet gibi özel bir Re-ID modeli eklemek.
-- Alt giyim rengi hâlâ en zayıf öznitelik (%61,7; dengeli %46). Market'te alt bölge küçük ve koyu renkler (siyah, lacivert, gri) birbirine çok yakın.
+- Re-ID, LDA ile Rank-1 %71,1'e çıktı ama özel derin Re-ID ağlarının (%90+) gerisinde. Gelecek çalışma: OSNet gibi bir ağı Market'te ince ayarlamak.
+- Re-ID, video kesitlerinde (büyütülmüş, bakış açısı değişmiş, sıkıştırılmış görüntü) Market'teki kadar güçlü değil. Gece IR ile renkli görüntü arasında Re-ID güvenilir değil; bu yüzden IR adımları rotaya ancak tarif skoru yeterliyse girer.
+- Gece IR'de cinsiyet ve çanta yargıları da zayıflar (model gri tonlu görüntüyle eğitilmedi).
+- Gray World, tek renkli sahnelerde (çimenlik gibi) varsayımı bozulduğu için renkleri kaydırabilir; demo ölçümünde yine de net olarak faydalı çıktı.
+- Demo videolarında hedef kişinin görüntüleri, tarif edilen kıyafetin görülebildiği açılardan seçildi.
+- Alt giyim rengi hâlâ en zayıf öznitelik (%66,1; dengeli %53,7). Market'te alt bölge küçük ve koyu renkler (siyah, lacivert, gri) birbirine çok yakın.
 - Ayakkabı ve şapka rengi için eğitim etiketi yok; yalnızca sıfır-atış CLIP kullanılıyor ve bu yüzden düşük ağırlık alıyor.
 - Market-1501 etiket sözlüğünde olmayan renkler (örneğin turuncu üst) için yalnızca sıfır-atış CLIP var.
 - Yaş etiketi Market'te çok dengesiz (yaklaşık %85'i tek sınıf); yaş için probe eğitilmedi, sıfır-atış kullanılıyor.
@@ -537,9 +599,9 @@ Aynı kimliğin aynı kameradaki görüntüleri galeriden çıkarılır; yalnız
 
 | Kategori | Teknikler |
 |---|---|
-| Klasik görüntü işleme | MOG2 arka plan çıkarımı, morfolojik açma ve genişleme, Gray World beyaz dengesi, LAB uzayında CLAHE, HSV doygunluk yüzdeliğiyle gece tespiti, Laplacian varyansıyla keskinlik, HSV renk aralıkları, CIELAB renk uzaklığı, bölgesel vücut ayrıştırma, letterbox ölçekleme |
-| Derin öğrenme | YOLO11 nesne tespiti, ROI-zoom ile iki aşamalı tespit, CLIP ViT görüntü ve metin kodlayıcıları, çok dilli CLIP (XLM-RoBERTa metin kodlayıcı), sıfır-atış sınıflandırma, prompt ensemble, linear probe (lojistik regresyon, sınıf ağırlıklandırma) |
+| Klasik görüntü işleme | Zamansal medyan arka plan ve GrabCut (demo üretimi), örtüşme oranıyla kesit seçimi, MOG2 arka plan çıkarımı, morfolojik açma ve genişleme, Gray World beyaz dengesi, LAB uzayında CLAHE, HSV doygunluk yüzdeliğiyle gece tespiti, Laplacian varyansıyla keskinlik, HSV renk aralıkları, CIELAB renk uzaklığı, bölgesel vücut ayrıştırma, letterbox ölçekleme |
+| Derin öğrenme | YOLO11 nesne tespiti, ROI-zoom ile iki aşamalı tespit, CLIP ViT görüntü ve metin kodlayıcıları, çok dilli CLIP (XLM-RoBERTa metin kodlayıcı), sıfır-atış sınıflandırma, prompt ensemble, bölgesel (üst/alt) CLIP vektörleri, linear probe (lojistik regresyon, sınıf ağırlıklandırma) |
 | Takip ve geometri | ByteTrack, Kalman filtresi, IoU, Macar algoritması, çanta–kişi kesişim ve uzaklık ilişkilendirmesi |
-| Karar ve füzyon | Olasılık normalizasyonu, softmax ve sigmoid, ağırlıklı geometrik ortalama, HSV–CLIP füzyonu, kosinüs benzerliğiyle Re-ID, kronolojik rota |
-| Doğal dil | Türkçe karakter normalleştirme, önek tabanlı kök eşleme, cümle bölme, en yakın rol bağlama, olumsuzluk ("şapkasız"), tam cümle gömme ve z-skoru kalibrasyonu |
-| Değerlendirme | Kimlik bazlı veri ayrımı, eğitimde hiperparametre seçimi, çoğunluk tabanı, dengeli doğruluk, mAP, Rank-k, Market standart protokolü, iki modelin aynı protokolle karşılaştırılması |
+| Karar ve füzyon | Olasılık normalizasyonu, softmax ve sigmoid, ağırlıklı geometrik ortalama, HSV–CLIP füzyonu, LDA (Fisher) izdüşümüyle öğrenilmiş Re-ID, yüzdelik tabanlı benzerlik kalibrasyonu, IR için nötr olasılık, doğrulanmış çapa ile rota |
+| Doğal dil | Türkçe karakter normalleştirme, ek-duyarlı kök eşleme, cümle bölme, en yakın rol bağlama, olumsuzluk ("şapkasız"), tam cümle gömme ve z-skoru kalibrasyonu |
+| Değerlendirme | Kimlik bazlı veri ayrımı, eğitimde hiperparametre seçimi, çoğunluk tabanı, dengeli doğruluk, mAP, Rank-k, Market standart protokolü, iki modelin aynı protokolle karşılaştırılması, yer gerçeği etiketli uçtan uca demo kontrolü |
