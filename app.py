@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
-from datetime import datetime, time as dt_time
+from datetime import datetime, time as dt_time, timedelta
 from pathlib import Path
 from typing import List
 
@@ -32,10 +32,26 @@ def _bgr_to_rgb(img: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
 
+def _clock(minutes_after_14: int) -> datetime:
+    """Bugun 14:00 + verilen dakika (60'i asinca saate tasar; sira bozulmaz)."""
+    return datetime.combine(datetime.today().date(), dt_time(14, 0)) + timedelta(minutes=minutes_after_14)
+
+
+MAX_SHOWN = 25  # ekranda gosterilen en fazla aday (her birinde video oynatici var)
+
+
 def main() -> None:
     st.title("🎥 Kayıp Kişi Çoklu Kamera Video Arama & Rota Analizi")
+    from src.matching.clip_attributes import default_model_tag
+
+    model_txt = (
+        "Çok dilli CLIP (Türkçe tam cümle eşleştirme açık)"
+        if default_model_tag() == "mclip"
+        else "CLIP ViT-B/32"
+    )
     st.caption(
-        "MOG2 Hareket Kapısı + Gray World & CLAHE + YOLO11 & ByteTrack + Çok dilli CLIP (Türkçe tam cümle eşleştirme + Market-1501 ile eğitilmiş kıyafet/kişi başlıkları) + HSV füzyonu"
+        f"MOG2 Hareket Kapısı + Gray World & CLAHE + YOLO11s & ByteTrack + {model_txt} "
+        "(Market-1501 ile eğitilmiş kıyafet/kişi başlıkları) + HSV füzyonu + öğrenilmiş Re-ID"
     )
 
     with st.sidebar:
@@ -72,7 +88,7 @@ def main() -> None:
                         VideoSource(
                             video_path=str(vp),
                             camera_name=vp.stem,
-                            start_time=datetime.combine(datetime.today().date(), dt_time(14, (idx * 8) % 60)),
+                            start_time=_clock(idx * 8),
                         )
                     )
         elif mode == "Charades_v1_480 (AllenAI)":
@@ -94,7 +110,7 @@ def main() -> None:
                         VideoSource(
                             video_path=str(vp),
                             camera_name=f"Charades_{vp.stem}",
-                            start_time=datetime.combine(datetime.today().date(), dt_time(14, (idx * 5) % 60)),
+                            start_time=_clock(idx * 5),
                         )
                     )
         elif mode == "Demo Kameraları Kullan":
@@ -130,7 +146,9 @@ def main() -> None:
                     out_p = tmp_dir / uf.name
                     out_p.write_bytes(uf.read())
                     cam_name = st.text_input(f"Kamera Adı ({uf.name})", value=Path(uf.name).stem, key=f"cam_{idx}")
-                    cam_time = st.time_input(f"Başlangıç Saati ({uf.name})", value=dt_time(14, idx * 10), key=f"time_{idx}")
+                    cam_time = st.time_input(
+                        f"Başlangıç Saati ({uf.name})", value=_clock(idx * 10).time(), key=f"time_{idx}"
+                    )
                     sources.append(
                         VideoSource(
                             video_path=str(out_p),
@@ -239,7 +257,9 @@ def main() -> None:
 
         if not report.matches:
             st.warning("Eşik değerin üzerinde eşleşme bulunamadı. Minimum skoru düşürmeyi deneyin.")
-        for idx, m in enumerate(report.matches):
+        elif len(report.matches) > MAX_SHOWN:
+            st.caption(f"En iyi {MAX_SHOWN} aday gösteriliyor (toplam {len(report.matches)}).")
+        for idx, m in enumerate(report.matches[:MAX_SHOWN]):
             with st.container(border=True):
                 c1, c2, c3 = st.columns([1.2, 2.0, 2.2])
                 with c1:

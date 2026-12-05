@@ -410,10 +410,14 @@ class MultiCameraSearcher:
 
         matches = sorted((m for _, _, m in scored if m.total_score >= min_score), key=lambda m: -m.total_score)
 
-        # Rota: her kamerada en iyi aday (yeterince guvenilirse), zamana gore sirali
+        # Rota: her kamerada en iyi aday, zamana gore sirali. Bir kameranin adayi hem
+        # mutlak esigi (0.45) hem de genel en iyi adayin %70'ini gecmeli: kisi o kamerada
+        # hic yoksa oradaki "en iyi" aday baska biridir ve genelde belirgin sekilde zayiftir.
+        top = matches[0].total_score if matches else 0.0
+        route_min = max(min_score, self.config.route_min_score, self.config.route_rel_to_best * top)
         best_per_cam: Dict[str, SearchMatch] = {}
         for m in matches:
-            if m.total_score >= max(min_score, 0.45) and m.camera_name not in best_per_cam:
+            if m.total_score >= route_min and m.camera_name not in best_per_cam:
                 best_per_cam[m.camera_name] = m
         route = sorted(
             best_per_cam.values(),

@@ -146,6 +146,8 @@ class PipelineConfig:
     clip_enabled: bool = True
     use_segmentation_mask: bool = True
     # Tam cumle eslestirme (cok dilli CLIP): tarifin tamami tek vektor olarak gorunumle karsilastirilir
+    route_min_score: float = 0.45     # rotaya girmek icin mutlak alt sinir
+    route_rel_to_best: float = 0.70   # ... ve genel en iyi adayin bu orani
     sentence_match_enabled: bool = True
     sentence_weight: float = 0.5      # Yalniz cok dilli CLIP ile kullanilir. Market'te 0 ile 0.5 basabas (mAP 0.607 / 0.604);
                                       # ayristiricinin yakalayamadigi tarifler ("cizgili gomlek") icin kucuk bir emniyet payi
