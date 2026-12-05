@@ -73,7 +73,9 @@ Dosya: `src/preprocessing/motion_gate.py`
 4. **Karar:** Ön plan piksel oranı **%0,25** veya daha fazlaysa karede hareket vardır ve kare YOLO'ya gider; değilse atlanır.
 5. **Isınma:** İlk 8 kare her zaman geçer, çünkü model henüz arka planı öğrenmemiştir.
 
-Eski ablasyon deneyinde (yapay demo videolarında) karelerin **%29,8'i elendi** ve işlem süresi **6,66 sn'den 3,95 sn'ye** indi.
+**Ölçüm (`src/eval/ablation_benchmark.py`, yeni demo videoları):** Örneklenen 225 karenin yalnızca **5'i (%2,2)** elendi; modeller ısındıktan sonra süre kapılı 14,4 sn, kapısız 12,7 sn çıktı, yani **hız kazancı yok**. Nedeni: demo videoları 10 saniyelik ve neredeyse her karede yürüyen biri var; elenecek boş kare yok. Kapı, saatlerce boş sahne çeken gerçek güvenlik kayıtları için tasarlandı.
+
+**Ders:** Eski ölçümdeki "%29,8 kare elendi, 6,66 sn → 3,95 sn" sonucu büyük olasılıkla bir ölçüm hatasıydı: ilk koşu modellerin yüklenme/ısınma süresini de içeriyordu, ikinci koşu içermiyordu. Isınma turu ayrılınca fark kayboldu, hatta sıra değiştirilince tersine döndü. Hız karşılaştırmalarında ısınma turu ayrılmalıdır.
 
 ---
 
@@ -584,7 +586,8 @@ Aynı kimliğin aynı kameradaki görüntüleri galeriden çıkarılır; yalnız
 - Re-ID, LDA ile Rank-1 %71,1'e çıktı ama özel derin Re-ID ağlarının (%90+) gerisinde. Gelecek çalışma: OSNet gibi bir ağı Market'te ince ayarlamak.
 - Re-ID, video kesitlerinde (büyütülmüş, bakış açısı değişmiş, sıkıştırılmış görüntü) Market'teki kadar güçlü değil. Gece IR ile renkli görüntü arasında Re-ID güvenilir değil; bu yüzden IR adımları rotaya ancak tarif skoru yeterliyse girer.
 - Gece IR'de cinsiyet ve çanta yargıları da zayıflar (model gri tonlu görüntüyle eğitilmedi).
-- Gray World, tek renkli sahnelerde (çimenlik gibi) varsayımı bozulduğu için renkleri kaydırabilir; demo ölçümünde yine de net olarak faydalı çıktı.
+- Gray World, tek renkli sahnelerde (çimenlik gibi) varsayımı bozulduğu için renkleri kaydırabilir. Ablasyonda sarı ışıklı demo kamerasında renk düzeltme açık da kapalı da hedef 1. sırada kaldı (fark marjı 0,069 / 0,073); bu demoda ölçülebilir bir katkısı görülmedi.
+- MOG2 hareket kapısı kısa ve kalabalık demo videolarında kare elemiyor (%2,2); kazancı ancak uzun, çoğu boş kayıtlarda beklenir ve bu projede öyle bir kayıtla ölçülmedi.
 - Demo videolarında hedef kişinin görüntüleri, tarif edilen kıyafetin görülebildiği açılardan seçildi.
 - Alt giyim rengi hâlâ en zayıf öznitelik (%66,1; dengeli %53,7). Market'te alt bölge küçük ve koyu renkler (siyah, lacivert, gri) birbirine çok yakın.
 - Ayakkabı ve şapka rengi için eğitim etiketi yok; yalnızca sıfır-atış CLIP kullanılıyor ve bu yüzden düşük ağırlık alıyor.

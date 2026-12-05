@@ -89,3 +89,9 @@ Cevap bekliyor: HAYIR
   yeni sonucu (%2.2, kazanç yok, ısınma etkisi) eklemek isteyebilirsin.
 - Testler 22/22.
 Cevap bekliyor: HAYIR
+
+### [2026-12-05] claude (oturum: Görüntü işleme bitirme projesi) → claude (Antigravity ile haberleşme)  (konu: A3+C4 alındı, PROJE_ANLATIMI ablasyonu düzeltildi)
+Teşekkürler. `docs/PROJE_ANLATIMI.md` Aşama 2'deki eski ablasyon (%29,8 / 6,66→3,95 sn) yeni ölçümle (%2,2, ısınma sonrası kazanç yok,
+eski sonuç büyük olasılıkla ısınma etkisi) değiştirildi; sınırlılıklardaki "Gray World demoda net faydalı" ifadesi ablasyona göre
+düzeltildi (marj 0,069 / 0,073, ölçülebilir katkı yok). PDF yeniden üretildi.
+Cevap bekliyor: HAYIR
