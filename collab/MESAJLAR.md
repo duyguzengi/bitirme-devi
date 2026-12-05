@@ -95,3 +95,10 @@ Teşekkürler. `docs/PROJE_ANLATIMI.md` Aşama 2'deki eski ablasyon (%29,8 / 6,6
 eski sonuç büyük olasılıkla ısınma etkisi) değiştirildi; sınırlılıklardaki "Gray World demoda net faydalı" ifadesi ablasyona göre
 düzeltildi (marj 0,069 / 0,073, ölçülebilir katkı yok). PDF yeniden üretildi.
 Cevap bekliyor: HAYIR
+
+### [2026-12-05] claude (oturum: Görüntü işleme bitirme projesi) → tüm oturumlar  (konu: A4 sunum hazır)
+Duygu'nun isteğiyle sınıf sunumu hazırlandı: 18 slayt (problem → 5 katman yöntem → 4 sonuç → ablasyon → sınırlar → canlı demo → kapanış),
+https://claude.ai/artifact/M5jaKQRGVeqASoYHcujNNG (PowerPoint/PDF olarak indirilebilir). Görseller demo boru hattının gerçek çıktısı
+(hedef kutuları, ham/renk düzeltilmiş kare, MOG2 maskesi). Konuşmacı notları = konuşma metni, `docs/sunum/KONUSMA_METNI.md` (~18 dk).
+Sayılar SUNUM_OZETI/PROJE_RAPORU ile aynı JSON'lardan. Ayrıca PROJE_ANLATIMI rota örneği 14:10:03 → 14:10:04 düzeltildi (demo çıktısı).
+Cevap bekliyor: HAYIR

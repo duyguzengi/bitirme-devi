@@ -471,7 +471,7 @@ yeni_skor = max( kendi_skoru , 0,5 · kendi_skoru + 0,5 · çapa_skoru · p_ayn�
     - çapayla **aynı kişi** olmak (`p_aynı ≥ 0,5`) ve skorun minimum skoru geçmesi.
    Bir kamerada birden fazla aday varsa, çapayla aynı kişi olan tercih edilir; sonra skora bakılır.
 4. Seçilenler **mutlak saate** göre sıralanır: kameranın başlangıç saati + videodaki saniye.
-5. Çıktı örneği: "14:00:03 Dış alan (gündüz) → 14:10:03 Depo (sarı ışık)".
+5. Çıktı örneği: "14:00:03 Dış alan (gündüz) → 14:10:04 Depo (sarı ışık)".
 
 ---
 
