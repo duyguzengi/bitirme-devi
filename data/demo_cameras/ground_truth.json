@@ -1,0 +1,72 @@
+{
+  "target_id": "0075",
+  "target_description": "kırmızı tişörtlü, siyah pantolonlu, sırt çantalı kadın",
+  "cameras": {
+    "Kamera_1_DisAlan_Gunduz": {
+      "order": 0,
+      "light": "day",
+      "people": [
+        {
+          "person_id": "0004",
+          "start_sec": 0.5,
+          "end_sec": 5.0,
+          "is_target": false
+        },
+        {
+          "person_id": "0001",
+          "start_sec": 6.0,
+          "end_sec": 9.8,
+          "is_target": false
+        },
+        {
+          "person_id": "0075",
+          "start_sec": 3.5,
+          "end_sec": 8.8,
+          "is_target": true
+        }
+      ]
+    },
+    "Kamera_2_Depo_SariIsik": {
+      "order": 1,
+      "light": "sodium",
+      "people": [
+        {
+          "person_id": "0192",
+          "start_sec": 0.3,
+          "end_sec": 4.6,
+          "is_target": false
+        },
+        {
+          "person_id": "0366",
+          "start_sec": 5.5,
+          "end_sec": 9.8,
+          "is_target": false
+        },
+        {
+          "person_id": "0075",
+          "start_sec": 3.0,
+          "end_sec": 8.0,
+          "is_target": true
+        }
+      ]
+    },
+    "Kamera_3_Koridor_GeceIR": {
+      "order": 2,
+      "light": "ir",
+      "people": [
+        {
+          "person_id": "0004",
+          "start_sec": 0.4,
+          "end_sec": 4.4,
+          "is_target": false
+        },
+        {
+          "person_id": "0075",
+          "start_sec": 4.6,
+          "end_sec": 9.6,
+          "is_target": true
+        }
+      ]
+    }
+  }
+}

@@ -10,7 +10,8 @@ Skorlama mantigi (her aday iz / track icin):
        ayakkabi/sapka rengi, yas : CLIP sifir-atis
        TAM CUMLE    : cok dilli CLIP, Turkce tarifin tamami tek vektor; adaylar
                       arasinda z-skoruna cevrilip sigmoid ile olasiliga donusur
-       referans foto: CLIP gomulesi kosinus benzerligi -> [0,1]
+       referans foto: ogrenilmis Re-ID vektoru (CLIP [tum, ust, alt] -> LDA izdusumu)
+                      kosinus benzerligi; Market dogrulamasinda olculen araliktan [0,1]'e
      Agirliklar ATTR_WEIGHTS'te: kiyafet ve kisi ozellikleri canta kadar (ya da
      daha cok) onemlidir; canta tarifin yalnizca bir parcasidir.
   2. Toplam skor = agirlikli GEOMETRIK ortalama = exp( sum w*log p / sum w ).
@@ -26,12 +27,14 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 
+import cv2
 import numpy as np
 
 from src.config import PipelineConfig, resolve_device
 from src.matching.clip_attributes import COLOR_CLASSES, CLIPAttributeModel
 from src.matching.color_analyzer import dominant_color, extract_person_regions, score_region_colors
 from src.matching.query_parser import SearchQuery, parse_search_query
+from src.preprocessing.color_constancy import enhance_frame, is_night_ir_frame
 from src.tracking.person_tracker import PersonBagTracker, TrackedPerson, VideoIndexStats
 
 
@@ -43,6 +46,10 @@ ATTR_WEIGHTS: Dict[str, float] = {
     "bag": 0.8, "bag_color": 0.6, "shoe_color": 0.5, "hat_color": 0.5,
     "age_group": 0.5, "hair_tone": 0.5, "reid_similarity": 1.5,
 }
+# Gece IR'de renk dogrulanamaz. Kisiti silmek skoru sisirir (kalan kolay kisitlarla
+# geometrik ortalama yukselir); bu yuzden "bilinmiyor" = notr 0.5 olasilik olarak girer.
+IR_UNKNOWN_P = 0.5
+
 _TR_ATTR = {
     "pants": "pantolon", "shorts": "şort", "skirt": "etek", "long": "uzun", "short": "kısa",
     "male": "erkek", "female": "kadın",
@@ -160,14 +167,41 @@ def _hsv_probs(crops_and_masks: List[Tuple[np.ndarray, Optional[np.ndarray]]], r
     return dict(zip(COLOR_CLASSES, v.tolist()))
 
 
-def compute_track_embedding(track: TrackedPerson, clip: CLIPAttributeModel) -> None:
-    """Izin Top-K HAM kesitlerini CLIP'ten gecir, ortalama vektoru izde sakla."""
-    if not clip.is_ready or track.clip_embedding is not None:
+def compute_track_embedding(track: TrackedPerson, clip: CLIPAttributeModel, use_enhanced: bool = True) -> None:
+    """Izin Top-K kesitlerini CLIP'ten gecir (tum vucut + ust + alt bolge).
+
+    use_enhanced: Gray World + CLAHE ile renk duzeltilmis kesitler kullanilir. Sari sokak
+    lambasi altindaki mavi pantolon ham goruntude yesil/gri gorunur; duzeltme CLIP'in
+    renk kararini da duzeltir (klasik katman derin katmani besler).
+
+    clip_person   : [tum, ust, alt] ortalama vektoru -> oznitelik probe'lari
+    clip_embedding: tum-vucut kismi -> sifir-atis ve tam cumle eslestirme
+    reid_embedding: ogrenilmis LDA alt uzayi -> referans foto ve kameralar arasi Re-ID
+    """
+    if not clip.is_ready or track.clip_person is not None:
         return
-    raws = [item[3] for item in track.top_k_person_crops if item[3] is not None and item[3].size > 0]
-    if not raws and track.best_person_crop_raw is not None:
-        raws = [track.best_person_crop_raw]
-    track.clip_embedding = clip.mean_embedding(clip.encode_images(raws)) if raws else None
+    k = 1 if use_enhanced else 3  # kesit tuple'i: (keskinlik, iyilestirilmis, maske, ham)
+    raws = [item[k] for item in track.top_k_person_crops if item[k] is not None and item[k].size > 0]
+    if not raws:
+        best = track.best_person_crop_enhanced if use_enhanced else track.best_person_crop_raw
+        raws = [best] if best is not None else []
+    if not raws:
+        return
+    track.clip_person = clip.mean_person(clip.encode_person(raws))
+    track.clip_embedding = track.clip_person[:512]
+    re = clip.reid_embed(track.clip_person[None])
+    track.reid_embedding = None if re is None else re[0]
+
+
+def appearance_vectors(track: TrackedPerson) -> Optional[np.ndarray]:
+    """Kimlik karsilastirmasi icin en iyi vektor: ogrenilmis Re-ID varsa o, yoksa ham CLIP."""
+    return track.reid_embedding if track.reid_embedding is not None else track.clip_embedding
+
+
+def reid_thresholds(clip: Optional[CLIPAttributeModel], cfg: PipelineConfig) -> Tuple[float, float, float]:
+    """(low, high, cross): ogrenilmis Re-ID varsa Market dogrulamasinda olculen degerler."""
+    cal = clip.reid_calibration() if clip is not None and clip.is_ready else None
+    return cal if cal is not None else (cfg.reid_sim_low, cfg.reid_sim_high, cfg.cross_cam_min_sim)
 
 
 def score_track(
@@ -178,6 +212,7 @@ def score_track(
     ref_embedding: Optional[np.ndarray] = None,
     use_enhanced: bool = True,
     sentence_p: Optional[float] = None,
+    ref_embedding_gray: Optional[np.ndarray] = None,
 ) -> SearchMatch:
     """Tek bir izi sorguya gore olasiliksal olarak skorla."""
     terms: List[Tuple[str, float, float]] = []  # (ad, olasilik, agirlik)
@@ -189,7 +224,8 @@ def score_track(
         if use_enhanced
         else [(r, m) for _, _, m, r in track.top_k_person_crops]
     )
-    emb = track.clip_embedding[None, :] if (clip is not None and track.clip_embedding is not None) else None
+    emb_vec = track.clip_person if track.clip_person is not None else track.clip_embedding
+    emb = emb_vec[None, :] if (clip is not None and emb_vec is not None) else None
 
     def clip_group(group: str) -> Optional[Dict[str, float]]:
         return clip.best_probs(emb, group)[0] if emb is not None else None
@@ -210,7 +246,8 @@ def score_track(
         if target is None:
             continue
         if night_ir:
-            reasons.append(f"Gece IR: {label.lower()} rengi degerlendirilmedi")
+            terms.append((f"{key}_ir_bilinmiyor", IR_UNKNOWN_P, ATTR_WEIGHTS[key]))
+            reasons.append(f"Gece IR: {label.lower()} rengi doğrulanamadı (nötr)")
             continue
         p = fused[target]
         terms.append((key, p, ATTR_WEIGHTS[key]))
@@ -234,7 +271,9 @@ def score_track(
             reasons.append(f"CLIP canta olasiligi ({p:.0%})")
 
     # ---- 3) Canta rengi
-    if query.bag_color is not None and not night_ir:
+    if query.bag_color is not None and night_ir:
+        terms.append(("bag_color_ir_bilinmiyor", IR_UNKNOWN_P, ATTR_WEIGHTS["bag_color"]))
+    elif query.bag_color is not None:
         cp = clip_group("bag_color")
         p = cp[query.bag_color] if cp else 1.0 / len(COLOR_CLASSES)
         if track.best_bag_crop_enhanced is not None:
@@ -246,9 +285,10 @@ def score_track(
             reasons.append(f"Canta rengi {_TR.get(query.bag_color, query.bag_color)} ({p:.0%})")
 
     # ---- 4) Rolu belirsiz renkler ("kirmizi giyimli"): ust veya alttan buyugu
-    if query.general_colors and not night_ir and upper_p and lower_p:
+    if query.general_colors and upper_p and lower_p:
         for gc in query.general_colors:
-            terms.append((f"general_{gc}", max(upper_p[gc], lower_p[gc]), ATTR_WEIGHTS["general_color"]))
+            p = IR_UNKNOWN_P if night_ir else max(upper_p[gc], lower_p[gc])
+            terms.append((f"general_{gc}", p, ATTR_WEIGHTS["general_color"]))
 
     # ---- 5) Kiyafet tipi ve kisi ozellikleri: CLIP (probe varsa probe)
     hat_target = None if query.hat is None else ("yes" if query.hat else "no")
@@ -276,11 +316,11 @@ def score_track(
     for name, group, target, label in (("shoe_color", "shoe_color", query.shoe_color, "Ayakkabı"),
                                        ("hat_color", "hat_color", query.hat_color, "Şapka rengi")):
         cp = clip_group(group)
-        if target is None or cp is None or night_ir or target not in cp:
+        if target is None or cp is None or target not in cp:
             continue
-        p = cp[target]
+        p = IR_UNKNOWN_P if night_ir else cp[target]
         terms.append((name, p, ATTR_WEIGHTS[name]))
-        if p >= 0.35:
+        if p >= 0.35 and not night_ir:
             reasons.append(f"{label} {_TR.get(target, target)} ({p:.0%})")
 
     # ---- 5c) Tam cumle eslestirme (cok dilli CLIP)
@@ -289,13 +329,17 @@ def score_track(
         if sentence_p >= 0.7:
             reasons.append(f"Tarifin tamamı görüntüyle uyumlu ({sentence_p:.0%})")
 
-    # ---- 6) Referans fotograf: CLIP gomulesi kosinus benzerligi
-    if ref_embedding is not None and track.clip_embedding is not None:
-        sim = float(np.dot(ref_embedding, track.clip_embedding))
-        p = float(np.clip((sim - cfg.reid_sim_low) / (cfg.reid_sim_high - cfg.reid_sim_low), 0.0, 1.0))
+    # ---- 6) Referans fotograf: ogrenilmis Re-ID vektorlerinin kosinus benzerligi
+    track_vec = appearance_vectors(track)
+    if night_ir and ref_embedding_gray is not None:
+        ref_embedding = ref_embedding_gray  # IR izi siyah-beyaz: foto da gri tonda karsilastirilir
+    if ref_embedding is not None and track_vec is not None and ref_embedding.shape == track_vec.shape:
+        sim = float(np.dot(ref_embedding, track_vec))
+        low, high, _ = reid_thresholds(clip, cfg)
+        p = float(np.clip((sim - low) / (high - low), 0.0, 1.0))
         terms.append(("reid_similarity", p, ATTR_WEIGHTS["reid_similarity"]))
         if p >= 0.6:
-            reasons.append(f"Referans fotograf benzerligi (cos={sim:.2f})")
+            reasons.append(f"Referans fotoğraf benzerliği ({p:.0%})")
 
     if terms:
         tw = sum(w for _, _, w in terms)
@@ -331,6 +375,13 @@ def score_track(
     )
 
 
+def same_person_prob(a: Optional[np.ndarray], b: Optional[np.ndarray], low: float, high: float) -> float:
+    """Iki gorunum vektorunun ayni kisiye ait olma olasiligi (olculen araliga gore 0..1)."""
+    if a is None or b is None or a.shape != b.shape:
+        return 0.0
+    return float(np.clip((float(np.dot(a, b)) - low) / (high - low), 0.0, 1.0))
+
+
 class MultiCameraSearcher:
     """Kameralari bir kez indeksler; her yeni sorgu aninda calisir."""
 
@@ -339,12 +390,53 @@ class MultiCameraSearcher:
         self.tracker = PersonBagTracker(self.config)
         self.clip = CLIPAttributeModel(device=resolve_device(self.config.device)) if self.config.clip_enabled else None
 
+    @property
+    def _clip_enhanced(self) -> bool:
+        return self.config.clip_on_enhanced and self.config.color_constancy_enabled
+
+    def _propagate(self, scored: List[Tuple["VideoSource", TrackedPerson, SearchMatch]]) -> None:
+        """Kameralar arasi yayilim: guclu adaylara (capa) gorunusce cok benzeyen izleri yukari cek.
+
+        Capalar: skoru >= 0.5 ve en iyinin %80'i olan adaylar (tek capa yerine birkac kamera).
+        Bir iz, BASKA kameradaki bir capaya benzerligi kameralar arasi esigi gecerse:
+            yeni = 0.5 * kendi + 0.5 * capa_skoru * p_ayni_kisi
+        p_ayni_kisi, Market dogrulamasinda olculen benzerlik araligindan gelir.
+        """
+        low, high, cross_thr = reid_thresholds(self.clip, self.config)
+        top = max(m.total_score for _, _, m in scored)
+        anchors = [(s, t, m) for s, t, m in scored
+                   if m.total_score >= max(0.5, 0.8 * top) and not m.is_night_ir]  # IR capasi belirsiz
+        for src, tr, m in scored:
+            t_vec = appearance_vectors(tr)
+            best = None
+            for a_src, a_tr, a_m in anchors:
+                if a_tr is tr or a_src.video_path == src.video_path:
+                    continue
+                a_vec = appearance_vectors(a_tr)
+                if a_vec is None or t_vec is None or a_vec.shape != t_vec.shape:
+                    continue
+                sim = float(np.dot(a_vec, t_vec))
+                if sim >= cross_thr:
+                    boosted = 0.5 * m.total_score + 0.5 * a_m.total_score * same_person_prob(a_vec, t_vec, low, high)
+                    if best is None or boosted > best[0]:
+                        best = (boosted, sim, a_src.camera_name)
+            if best is not None and best[0] > m.total_score:
+                m.total_score = float(best[0])
+                m.score_breakdown["cross_cam_reid"] = round(best[1], 3)
+                m.reasons.append(f"Kameralar arası Re-ID ({best[2]}, benzerlik={best[1]:.2f})")
+
+    def _same_person_fn(self, scored):
+        """Rota icin: iki adayin ayni kisi olma olasiligini veren fonksiyon."""
+        low, high, _ = reid_thresholds(self.clip, self.config)
+        vec = {id(m): appearance_vectors(t) for _, t, m in scored}
+        return lambda m1, m2: same_person_prob(vec.get(id(m1)), vec.get(id(m2)), low, high)
+
     def index_video(self, src: VideoSource) -> Tuple[List[TrackedPerson], VideoIndexStats]:
         """Tek kamerayi isle: takip + canta + her iz icin CLIP gomulesi."""
         tracks, stats = self.tracker.process_video(src.video_path, camera_name=src.camera_name)
         if self.clip is not None and self.clip.is_ready:
             for tr in tracks:
-                compute_track_embedding(tr, self.clip)
+                compute_track_embedding(tr, self.clip, self._clip_enhanced)
         return tracks, stats
 
     def index_videos(
@@ -369,13 +461,23 @@ class MultiCameraSearcher:
     ) -> SearchReport:
         """Tum izleri skorla, kameralar arasi Re-ID ile genislet, rotayi cikar."""
         query = parse_search_query(query_text)
-        ref_emb = None
+        ref_emb = ref_emb_gray = None
         if reference_image_bgr is not None and self.clip is not None and self.clip.is_ready:
-            ref_emb = self.clip.mean_embedding(self.clip.encode_images([reference_image_bgr]))
+            ref_img = reference_image_bgr
+            if self._clip_enhanced:  # izlerle ayni renk duzeltmesinden gecsin
+                night, _ = is_night_ir_frame(ref_img, saturation_threshold=self.config.night_saturation_threshold)
+                ref_img = enhance_frame(ref_img, enable_wb=not night, enable_clahe=True)
+            ref_gray_img = cv2.cvtColor(cv2.cvtColor(reference_image_bgr, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+            embs = []
+            for img in (ref_img, ref_gray_img):  # renkli: gunduz izleri, gri: gece IR izleri
+                person = self.clip.mean_person(self.clip.encode_person([img]))
+                re = self.clip.reid_embed(person[None])
+                embs.append(re[0] if re is not None else person[:512])
+            ref_emb, ref_emb_gray = embs
 
         if self.clip is not None and self.clip.is_ready:
             for _, tr in indexed_tracks:
-                compute_track_embedding(tr, self.clip)
+                compute_track_embedding(tr, self.clip, self._clip_enhanced)
         sent_p = (
             sentence_probabilities(self.clip, query_text, [tr for _, tr in indexed_tracks], self.config.sentence_z_scale)
             if self.config.sentence_match_enabled
@@ -385,7 +487,8 @@ class MultiCameraSearcher:
         scored: List[Tuple[VideoSource, TrackedPerson, SearchMatch]] = []
         for src, tr in indexed_tracks:
             m = score_track(
-                tr, query, self.clip, self.config, ref_emb, self.config.color_constancy_enabled, sent_p.get(id(tr))
+                tr, query, self.clip, self.config, ref_emb, self.config.color_constancy_enabled, sent_p.get(id(tr)),
+                ref_emb_gray,
             )
             if src.start_time is not None:
                 m.absolute_start_time = src.start_time + timedelta(seconds=m.start_sec)
@@ -395,38 +498,53 @@ class MultiCameraSearcher:
         # Kameralar arasi yayilim: en guclu adayin gorunumune cok benzeyen izler,
         # tarifin bir kismi gorunmese de (ornegin canta arkada kaldiysa) yukari cekilir.
         if cross_camera_reid_propagation and ref_emb is None and scored:
-            a_src, a_tr, a_m = max(scored, key=lambda x: x[2].total_score)
-            if a_m.total_score >= 0.5 and a_tr.clip_embedding is not None:
-                for src, tr, m in scored:
-                    if tr is a_tr or tr.clip_embedding is None or src.video_path == a_src.video_path:
-                        continue
-                    sim = float(np.dot(a_tr.clip_embedding, tr.clip_embedding))
-                    if sim >= self.config.cross_cam_min_sim:
-                        boosted = 0.5 * m.total_score + 0.5 * a_m.total_score * sim
-                        if boosted > m.total_score:
-                            m.total_score = float(boosted)
-                            m.score_breakdown["cross_cam_reid"] = round(sim, 3)
-                            m.reasons.append(f"Kameralar arasi Re-ID ({a_src.camera_name}, cos={sim:.2f})")
+            self._propagate(scored)
 
         matches = sorted((m for _, _, m in scored if m.total_score >= min_score), key=lambda m: -m.total_score)
 
-        route = select_route(matches, min_score, self.config)
+        route = select_route(matches, min_score, self.config, same_person=self._same_person_fn(scored))
         return SearchReport(query=query, matches=matches, video_stats=video_stats, route_timeline=route)
 
 
-def select_route(matches: List[SearchMatch], min_score: float, config: PipelineConfig) -> List[SearchMatch]:
+def select_route(
+    matches: List[SearchMatch],
+    min_score: float,
+    config: PipelineConfig,
+    same_person=None,
+) -> List[SearchMatch]:
     """Rota: her kamerada en iyi aday, zamana gore sirali.
 
-    Bir kameranin adayi hem mutlak esigi (route_min_score) hem de genel en iyi adayin
-    route_rel_to_best oranini gecmeli: kisi o kamerada hic yoksa oradaki "en iyi" aday
-    baska biridir ve genelde belirgin sekilde zayiftir.
+    Bir kameranin adayi su iki yoldan biriyle rotaya girer:
+      1) Tarife guclu uyum: skor >= route_min_score VE >= route_rel_to_best * en_iyi_skor.
+      2) Kimlik dogrulamasi: en iyi adayla ayni kisi olma olasiligi >= 0.5 (ogrenilmis Re-ID;
+         same_person verilirse) VE skor >= min_score. Ornek: sari isikta canta rengi
+         dogrulanamadigi icin tarif skoru dusuk kalan ama gorunusu en iyi adayla ayni olan kisi.
+    Kisi o kamerada hic yoksa oradaki "en iyi" aday baska biridir: hem belirgin zayif
+    hem de en iyi adaya benzemez.
     """
-    top = max((m.total_score for m in matches), default=0.0)
-    route_min = max(min_score, config.route_min_score, config.route_rel_to_best * top)
+    if not matches:
+        return []
+    floor = max(min_score, config.route_min_score)
+    best = max(matches, key=lambda m: m.total_score)
+    if best.total_score < floor:
+        return []
+    rel = config.route_rel_to_best * best.total_score
+    # Kimlik capasi: renkleri gercekten dogrulanmis (gece IR olmayan) en iyi aday. Gece IR
+    # adayinin renk kisitlari "notr" girdigi icin belirsizdir; capa olursa yanlis kisiyi yayar.
+    verified = [m for m in matches if not m.is_night_ir and m.total_score >= floor]
+    anchor = max(verified, key=lambda m: m.total_score) if verified else best
+
+    def same(m: SearchMatch) -> bool:
+        return same_person is not None and m is not anchor and same_person(anchor, m) >= 0.5
+
     best_per_cam: Dict[str, SearchMatch] = {}
-    for m in sorted(matches, key=lambda m: -m.total_score):
-        if m.total_score >= route_min and m.camera_name not in best_per_cam:
-            best_per_cam[m.camera_name] = m
+    for cam in dict.fromkeys(m.camera_name for m in matches):
+        cands = [m for m in matches if m.camera_name == cam and m.total_score >= min_score]
+        ok = [m for m in cands if m is anchor or (m.total_score >= floor and m.total_score >= rel) or same(m)]
+        if not ok:
+            continue
+        # kamerada birden cok uygun aday varsa capayla ayni kisi gorunenler onceliklidir
+        best_per_cam[cam] = max(ok, key=lambda m: (m is anchor or same(m), m.total_score))
     return sorted(
         best_per_cam.values(),
         key=lambda m: m.absolute_start_time.timestamp() if m.absolute_start_time else m.start_sec,

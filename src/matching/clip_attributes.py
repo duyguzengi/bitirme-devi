@@ -18,7 +18,7 @@ Iki onemli muhendislik detayi:
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence
+from typing import Tuple, Dict, List, Optional, Sequence
 
 import cv2
 import numpy as np
@@ -52,6 +52,17 @@ def default_model_tag() -> str:
         if path.exists():
             return tag
     return "mclip"
+
+
+# Bolgesel kesitler: kisi kutusunun ust ve alt kismi ayrica CLIP'ten gecirilir.
+# Tum vucut vektoru tek basina ust rengi alta "yansitiyordu"; bolge vektorleri bunu
+# azaltir (dogrulamada ust renk 0.74->0.78, alt renk 0.46->0.51 dengeli dogruluk).
+PART_REGIONS = {"up": (0.0, 0.55), "low": (0.45, 1.0)}
+D = 512  # tek bir CLIP vektorunun boyu; kisi vektoru = [tum, ust, alt] = 3*D
+
+
+def reid_path(tag: str):
+    return PROJECT_ROOT / "weights" / f"reid_proj_{tag}.npz"
 
 
 def probe_path(tag: str):
@@ -168,6 +179,7 @@ class CLIPAttributeModel:
         self._logit_scale = 100.0
         self._text_heads: Dict[str, Dict[str, object]] = {}
         self._probes: Dict[str, Dict[str, object]] = self._load_probes()
+        self._reid: Optional[Dict[str, np.ndarray]] = self._load_reid()
         try:
             import open_clip
             import torch
@@ -228,9 +240,37 @@ class CLIPAttributeModel:
                 "W": data[f"{g}__W"],
                 "b": data[f"{g}__b"],
                 "alpha": float(data[f"{g}__alpha"][0]) if f"{g}__alpha" in data.files else None,
+                # "full": yalniz tum-vucut vektoru, "parts": [tum, ust, alt] (dogrulamada secildi)
+                "feat": str(data[f"{g}__feat"][0]) if f"{g}__feat" in data.files else "full",
             }
             for g in groups
         }
+
+    def _load_reid(self) -> Optional[Dict[str, np.ndarray]]:
+        """Market egitim kimlikleriyle ogrenilmis LDA izdusumu + benzerlik kalibrasyonu."""
+        path = reid_path(self.tag)
+        if not path.exists():
+            return None
+        data = np.load(path, allow_pickle=False)
+        return {k: data[k] for k in data.files}
+
+    @property
+    def has_reid(self) -> bool:
+        return self._reid is not None
+
+    def reid_embed(self, person_feats: np.ndarray) -> Optional[np.ndarray]:
+        """[tum, ust, alt] kisi vektorlerini kimlik ayirt eden alt uzaya izdusur (N, d)."""
+        if self._reid is None or person_feats is None or person_feats.shape[-1] != 3 * D:
+            return None
+        z = (np.atleast_2d(person_feats) - self._reid["mean"]) @ self._reid["W"]
+        return (z / (np.linalg.norm(z, axis=1, keepdims=True) + 1e-8)).astype(np.float32)
+
+    def reid_calibration(self) -> Optional[Tuple[float, float, float]]:
+        """(low, high, cross): benzerligi olasiliga tasima araligi ve kameralar arasi esik."""
+        if self._reid is None:
+            return None
+        c = self._reid["calib"]
+        return float(c[0]), float(c[1]), float(c[2])
 
     def fusion_alpha(self, group: str) -> Optional[float]:
         """Egitimde dogrulama kimliklerinde secilen CLIP-probe / HSV fuzyon agirligi."""
@@ -247,7 +287,10 @@ class CLIPAttributeModel:
         if probe is None or len(image_feats) == 0:
             return None
         labels: List[str] = probe["labels"]  # type: ignore[assignment]
-        z = image_feats @ np.asarray(probe["W"]).T + np.asarray(probe["b"])
+        W = np.asarray(probe["W"])
+        if W.shape[1] > image_feats.shape[1]:
+            return None  # bolgesel vektor gerekiyor ama yalniz tum-vucut verildi
+        z = image_feats[:, : W.shape[1]] @ W.T + np.asarray(probe["b"])
         if len(labels) == 2 and z.shape[1] == 1:  # ikili: sigmoid
             p1 = 1.0 / (1.0 + np.exp(-z[:, 0]))
             probs = np.stack([1 - p1, p1], axis=1)
@@ -300,6 +343,24 @@ class CLIPAttributeModel:
             out.append(f.cpu().numpy())
         return np.concatenate(out, axis=0).astype(np.float32)
 
+    def encode_person(self, crops_bgr: Sequence[np.ndarray]) -> np.ndarray:
+        """Her kesit icin [tum vucut, ust bolge, alt bolge] CLIP vektorleri (N, 3*512)."""
+        full = self.encode_images(crops_bgr)
+        parts = [full]
+        for a, b in PART_REGIONS.values():
+            parts.append(self.encode_images([c[int(a * c.shape[0]) : max(int(a * c.shape[0]) + 1, int(b * c.shape[0]))]
+                                             for c in crops_bgr]))
+        return np.hstack(parts)
+
+    @staticmethod
+    def mean_person(feats: np.ndarray) -> Optional[np.ndarray]:
+        """Birden cok kesitin kisi vektorunu ortala; her 512'lik blok ayri normalize edilir."""
+        if feats is None or len(feats) == 0:
+            return None
+        v = np.atleast_2d(feats).mean(axis=0).reshape(-1, D)
+        v = v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-8)
+        return v.reshape(-1).astype(np.float32)
+
     def attribute_probs(
         self,
         image_feats: np.ndarray,
@@ -318,7 +379,7 @@ class CLIPAttributeModel:
             keep = [i for i, lb in enumerate(labels) if lb in restrict_to]
             labels = [labels[i] for i in keep]
             W = W[keep]
-        logits = self._logit_scale * (image_feats @ W.T)
+        logits = self._logit_scale * (image_feats[:, :D] @ W.T)  # sifir-atis: tum-vucut vektoru
         logits = logits - logits.max(axis=1, keepdims=True)
         probs = np.exp(logits)
         probs /= probs.sum(axis=1, keepdims=True)

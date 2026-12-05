@@ -3,29 +3,33 @@
   "train_images": 12936,
   "train_ids": 751,
   "upper_color": {
-    "C": 1.0,
-    "class_weight": "balanced",
-    "val_balanced_acc": 0.7419,
-    "val_acc": 0.7562,
-    "n": 11696,
-    "alpha": 0.8
-  },
-  "lower_color": {
-    "C": 10.0,
-    "class_weight": "balanced",
-    "val_balanced_acc": 0.4656,
-    "val_acc": 0.5629,
-    "n": 12376,
-    "alpha": 0.4
-  },
-  "lower_type": {
+    "feat": "parts",
     "C": 3.0,
     "class_weight": "balanced",
-    "val_balanced_acc": 0.8294,
-    "val_acc": 0.8305,
+    "val_balanced_acc": 0.7757,
+    "val_acc": 0.8026,
+    "n": 11696,
+    "alpha": 1.0
+  },
+  "lower_color": {
+    "feat": "parts",
+    "C": 3.0,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.515,
+    "val_acc": 0.6246,
+    "n": 12376,
+    "alpha": 0.6
+  },
+  "lower_type": {
+    "feat": "parts",
+    "C": 1.0,
+    "class_weight": "balanced",
+    "val_balanced_acc": 0.837,
+    "val_acc": 0.8407,
     "n": 12936
   },
   "sleeve": {
+    "feat": "full",
     "C": 0.3,
     "class_weight": "balanced",
     "val_balanced_acc": 0.7065,
@@ -33,20 +37,23 @@
     "n": 12936
   },
   "hair_length": {
+    "feat": "full",
     "C": 30.0,
     "class_weight": "balanced",
-    "val_balanced_acc": 0.8671,
-    "val_acc": 0.8479,
+    "val_balanced_acc": 0.8684,
+    "val_acc": 0.8492,
     "n": 12936
   },
   "gender": {
-    "C": 30.0,
+    "feat": "parts",
+    "C": 3.0,
     "class_weight": "balanced",
-    "val_balanced_acc": 0.9141,
-    "val_acc": 0.9153,
+    "val_balanced_acc": 0.9293,
+    "val_acc": 0.9297,
     "n": 12936
   },
   "hat": {
+    "feat": "full",
     "C": 0.3,
     "class_weight": "balanced",
     "val_balanced_acc": 0.6992,
@@ -54,17 +61,68 @@
     "n": 12936
   },
   "bag_any": {
-    "C": 10.0,
+    "feat": "parts",
+    "C": 3.0,
     "class_weight": "balanced",
     "val_balanced_acc": 0.745,
-    "val_acc": 0.7508,
+    "val_acc": 0.7504,
     "n": 12936
   },
   "backpack": {
-    "C": 30.0,
+    "feat": "parts",
+    "C": 1.0,
     "class_weight": "balanced",
-    "val_balanced_acc": 0.7962,
-    "val_acc": 0.8144,
+    "val_balanced_acc": 0.7951,
+    "val_acc": 0.8119,
     "n": 12936
+  },
+  "reid": {
+    "dim": 64,
+    "shrinkage": 0.3,
+    "val_grid": {
+      "d64_s0.3": {
+        "rank1": 0.8444,
+        "mAP": 0.6945
+      },
+      "d64_s0.5": {
+        "rank1": 0.846,
+        "mAP": 0.6897
+      },
+      "d64_s0.7": {
+        "rank1": 0.8333,
+        "mAP": 0.6701
+      },
+      "d128_s0.3": {
+        "rank1": 0.8397,
+        "mAP": 0.6793
+      },
+      "d128_s0.5": {
+        "rank1": 0.8429,
+        "mAP": 0.6788
+      },
+      "d128_s0.7": {
+        "rank1": 0.8286,
+        "mAP": 0.6656
+      },
+      "d192_s0.3": {
+        "rank1": 0.8254,
+        "mAP": 0.6688
+      },
+      "d192_s0.5": {
+        "rank1": 0.8286,
+        "mAP": 0.6711
+      },
+      "d192_s0.7": {
+        "rank1": 0.8286,
+        "mAP": 0.6625
+      }
+    },
+    "calibration": {
+      "low": 0.224,
+      "high": 0.618,
+      "cross_cam": 0.553,
+      "pos_median": 0.618,
+      "neg_median": -0.015
+    }
   }
 }

@@ -146,6 +146,8 @@ class PipelineConfig:
     clip_enabled: bool = True
     use_segmentation_mask: bool = True
     # Tam cumle eslestirme (cok dilli CLIP): tarifin tamami tek vektor olarak gorunumle karsilastirilir
+    occlusion_overlap_max: float = 0.15  # baska kisiyle bu orandan fazla ortusen kesit "kirli" sayilir
+    clip_on_enhanced: bool = True     # CLIP renk duzeltilmis (Gray World + CLAHE) kesitleri gorsun
     route_min_score: float = 0.45     # rotaya girmek icin mutlak alt sinir
     route_rel_to_best: float = 0.70   # ... ve genel en iyi adayin bu orani
     sentence_match_enabled: bool = True

@@ -11,7 +11,7 @@ sunum, dürüst ve ölçülmüş sonuçlar.
 | ID | Görev | Dosyalar | Durum |
 |---|---|---|---|
 | C1 | Rota filtresi (`route_min_score`, `route_rel_to_best`) için birim testi | `tests/`, `src/search/video_searcher.py` | INCELEMEDE (commit 66dd0f40e) |
-| C2 | Kameralar arası Re-ID iyileştirme (İSTİŞARE-1 sonucuna göre), Market-1501'de yeniden ölç | `src/matching/`, `src/train/`, `src/eval/` | YAPILIYOR (claude/oturum 'Görüntü işleme bitirme projesi', 2026-12-05): (b) seçeneği — bölgesel CLIP + LDA Re-ID izdüşümü |
+| C2 | Kameralar arası Re-ID iyileştirme (İSTİŞARE-1 sonucuna göre), Market-1501'de yeniden ölç | `src/matching/`, `src/train/`, `src/eval/` | INCELEMEDE (claude/oturum 'Görüntü işleme bitirme projesi', 2026-12-05): bölgesel CLIP + LDA Re-ID; Re-ID Rank-1 %19.4→%71.1, mAP 0.058→0.487; yeni Market tabanlı demo + `src/eval/demo_check.py` |
 | C3 | `docs/PROJE_RAPORU.md` baştan yazımı: eski dairesel %93 tablolarını çıkar, güncel Market sonuçları, sınırlamalar, gelecek çalışma | `docs/PROJE_RAPORU.md` | INCELEMEDE |
 | C4 | A3'ün tutarlılık raporundaki hataları düzelt | `README.md`, `docs/*` (claude'a ait olanlar) | BEKLIYOR (A3 sonrası) |
 

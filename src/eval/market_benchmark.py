@@ -109,6 +109,26 @@ def cached_clip(model: CLIPAttributeModel, name: str, paths: Sequence[Path]) -> 
     return arr
 
 
+def cached_person(model: CLIPAttributeModel, name: str, paths: Sequence[Path]) -> np.ndarray:
+    """[tum vucut, ust bolge, alt bolge] kisi vektorleri (N, 1536); bolgeler ayri onbelleklenir."""
+    from src.matching.clip_attributes import PART_REGIONS
+
+    blocks = [cached_clip(model, name, paths)]
+    for r, (a, b) in PART_REGIONS.items():
+        f = CACHE / f"{model.tag}_{name}_{r}.npy"
+        arr = np.load(f).astype(np.float32) if f.exists() else None
+        if arr is None or len(arr) != len(paths):
+            t0, chunks = time.time(), []
+            for i in range(0, len(paths), 1024):
+                ims = read_imgs(paths[i : i + 1024])
+                chunks.append(model.encode_images([im[int(a * im.shape[0]) : int(b * im.shape[0])] for im in ims]))
+                print(f"  [CLIP] {name}/{r}: {min(i + 1024, len(paths))}/{len(paths)}  ({time.time() - t0:.0f}s)")
+            arr = np.concatenate(chunks)
+            np.save(f, arr.astype(np.float16))
+        blocks.append(arr)
+    return np.hstack(blocks)
+
+
 def acc(probs: np.ndarray, gt_idx: np.ndarray) -> float:
     return float(np.mean(probs.argmax(1) == gt_idx))
 
@@ -165,18 +185,17 @@ def build_id_index(clip: CLIPAttributeModel, split: str, attrs: pd.DataFrame):
     """Kimlik basina <=4 gorsel: ortalama CLIP vektoru + HSV renk olasiliklari."""
     if split == "test":
         paths = sorted((MARKET / "bounding_box_test").glob("*.jpg"))
-        F = cached_clip(clip, "gallery", paths)
+        F = cached_person(clip, "gallery", paths)
     else:
         paths = sorted(p for p in (MARKET / "bounding_box_train").glob("*.jpg") if parse_name(p)[0] in attrs.index)
-        F = cached_clip(clip, "train", paths)
+        F = cached_person(clip, "train", paths)
     by_pid: Dict[str, List[int]] = defaultdict(list)
     for i, p in enumerate(paths):
         pid = parse_name(p)[0]
         if pid in attrs.index and len(by_pid[pid]) < 4:
             by_pid[pid].append(i)
     ids = sorted(by_pid)
-    idF = np.stack([F[by_pid[pid]].mean(0) for pid in ids])
-    idF /= np.linalg.norm(idF, axis=1, keepdims=True)
+    idF = np.stack([clip.mean_person(F[by_pid[pid]]) for pid in ids])  # (kimlik, 1536)
     Hu, Hl = [], []
     for pid in ids:
         imgs = read_imgs([paths[i] for i in by_pid[pid]])
@@ -278,7 +297,7 @@ def retrieval_eval(clip, split: str, attrs: pd.DataFrame, n_queries: int, seed: 
     rows = A.iloc[rng.choice(len(A), size=min(n_queries, len(A)), replace=False)]
     texts, cons_list = zip(*[make_query(r, rng) for _, r in rows.iterrows()])
     text_emb = clip.encode_text(list(texts))
-    sims = idF @ text_emb.T  # (kimlik, sorgu)
+    sims = idF[:, :512] @ text_emb.T  # (kimlik, sorgu) - tam cumle tum-vucut vektoruyle
     parse_ok = 0
     per_method: Dict[str, List[Tuple[float, int, int]]] = defaultdict(list)
     for j, (text, cons) in enumerate(zip(texts, cons_list)):
@@ -323,7 +342,8 @@ def main() -> None:
 
     q_paths = sorted(p for p in (MARKET / "query").glob("*.jpg") if parse_name(p)[0] in test_attr.index)
     q_imgs = read_imgs(q_paths)
-    qF = cached_clip(clip, "query", q_paths)
+    qP = cached_person(clip, "query", q_paths)  # [tum, ust, alt]
+    qF = qP[:, :512]
     q_pids = np.array([parse_name(p)[0] for p in q_paths])
     QA = test_attr.loc[q_pids]
     A: Dict[str, Dict[str, object]] = {}
@@ -345,7 +365,7 @@ def main() -> None:
                          "balanced_acc": round(float(balanced_accuracy_score(gi[ok], pred[ok])), 4)}
 
         rec("clip_zero_shot", clip_probs(clip, qF, group, labels))
-        pr = clip.probe_probs(qF, group)
+        pr = clip.probe_probs(qP, group)
         if pr is not None:
             P = np.array([[r.get(l, 0.0) for l in labels] for r in pr])
             rec("clip_probe", P)
@@ -381,7 +401,8 @@ def main() -> None:
     gpid = np.array([parse_name(p)[0] for p in g_paths])
     gcam = np.array([parse_name(p)[1] for p in g_paths])
     qcam = np.array([parse_name(p)[1] for p in q_paths])
-    gF = cached_clip(clip, "gallery", g_paths)
+    gP = cached_person(clip, "gallery", g_paths)
+    gF = gP[:, :512]
     hsv_reid = VisualReIDEmbedder(use_cnn_backbone=False)
     hq = np.stack([hsv_reid.embed(im) for im in q_imgs])
     hg = []
@@ -391,6 +412,10 @@ def main() -> None:
         "hsv_stripe": reid_eval(hq, q_pids, qcam, np.stack(hg), gpid, gcam),
         "clip_embedding": reid_eval(qF, q_pids, qcam, gF, gpid, gcam),
     }
+    if clip.has_reid:  # ogrenilmis LDA izdusumu (egitim kimlikleriyle; test kimlikleri hic gorulmedi)
+        results["C_reid"]["learned_lda_projection"] = reid_eval(
+            clip.reid_embed(qP), q_pids, qcam, clip.reid_embed(gP), gpid, gcam
+        )
     print(json.dumps(results["C_reid"], indent=1))
 
     results["runtime_sec"] = round(time.time() - t_all, 1)

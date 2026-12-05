@@ -64,6 +64,8 @@ class TrackedPerson:
     night_ir_frames: int = 0
     bag_source: Optional[str] = None  # "track" (tam kare YOLO) veya "zoom" (ikinci asama)
     clip_embedding: Optional[np.ndarray] = None  # arama oncesi MultiCameraSearcher doldurur
+    clip_person: Optional[np.ndarray] = None  # [tum, ust, alt] CLIP vektoru (1536), oznitelik probe'lari icin
+    reid_embedding: Optional[np.ndarray] = None  # ogrenilmis Re-ID alt uzayi (LDA izdusumu)
 
     @property
     def duration_sec(self) -> float:
@@ -110,6 +112,23 @@ def _clip_box(box: Tuple[float, float, float, float], width: int, height: int) -
         max(1, min(width, int(round(x2)))),
         max(1, min(height, int(round(y2)))),
     )
+
+
+def _occlusion_ratios(boxes: Dict[int, Tuple[int, int, int, int]]) -> Dict[int, float]:
+    """Her kutu icin: baska bir kisi kutusuyla kesisim alani / kendi alani (en buyugu)."""
+    out: Dict[int, float] = {}
+    items = list(boxes.items())
+    for tid, (x1, y1, x2, y2) in items:
+        area = max(1, (x2 - x1) * (y2 - y1))
+        worst = 0.0
+        for oid, (a1, b1, a2, b2) in items:
+            if oid == tid:
+                continue
+            iw, ih = min(x2, a2) - max(x1, a1), min(y2, b2) - max(y1, b1)
+            if iw > 0 and ih > 0:
+                worst = max(worst, iw * ih / area)
+        out[tid] = worst
+    return out
 
 
 def _crop_safe(img: np.ndarray, box: Box) -> np.ndarray:
@@ -416,10 +435,16 @@ class PersonBagTracker:
                         2,
                     )
 
+            occlusion = _occlusion_ratios(person_boxes)
             for tid, p_box in person_boxes.items():
                 p_crop_raw = _crop_safe(frame_bgr, p_box)
                 p_crop_enh = _crop_safe(enhanced_bgr, p_box)
                 sharpness = compute_sharpness(p_crop_enh)
+                # Ortusme farkindaligi: baska bir kisinin kutusu bu kutunun belirgin kismini
+                # kapliyorsa kesit "kirli"dir (iki kisinin renkleri karisir). Bu kesitler en iyi
+                # kesitler arasina ancak temiz kesit yoksa girer (keskinligi 100 kat dusurulur).
+                if occlusion.get(tid, 0.0) > self.config.occlusion_overlap_max:
+                    sharpness *= 0.01
 
                 if tid not in tracks:
                     tracks[tid] = TrackedPerson(

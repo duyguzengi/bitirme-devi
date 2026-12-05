@@ -1,243 +1,186 @@
-"""Generate realistic multi-camera CCTV demo videos for testing & ablation."""
+"""Gercek verilerden 3 kameralik demo uretir (kontrollu deney + bilinen dogru cevap).
+
+Neden boyle:
+  - Kisiler: Market-1501'in GERCEK yaya kesitleri. Her kisinin ozellikleri insan eliyle
+    etiketli oldugu icin dogru cevap bilinir. Hedef kisi her kamerada AYNI kisinin FARKLI
+    bir gercek kamera goruntusuyle yurur -> Re-ID gercekten sinanir.
+  - Zor celdiriciler: hedefe cok benzeyen kisiler (ayni ust renk, ayni canta vb.) eklenir;
+    sistem yalniz renkle degil alt giyim tipi, cinsiyet, canta ve Re-ID ile ayirt etmelidir.
+  - Kisiyi Market kesitinin kendi arka planindan ayirmak icin GrabCut (graf kesme tabanli
+    klasik bolutleme) kullanilir; maske kenarlari yumusatilarak sahneye harmanlanir.
+  - Arka planlar: gercek sokak videolarinin ZAMANSAL MEDYANI. Yuruyen insanlar her
+    pikselde kisa sure bulundugu icin medyanda kaybolur, bos sahne kalir (klasik yontem).
+  - Kameralar: gunduz, sari sodyum lambasi (renk kaymasi), gece IR (siyah-beyaz + gurultu).
+
+Cikti: data/demo_cameras/*.mp4, target_reference.jpg, ground_truth.json
+
+Calistirma: python3 scripts/generate_demo_videos.py
+"""
 
 from __future__ import annotations
 
-import pathlib
+import json
+import sys
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 import cv2
 import numpy as np
-import ultralytics
 
-from src.config import DEMO_DIR, DEFAULT_WEIGHTS_PATH
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src.config import DEMO_DIR, PROJECT_ROOT
 
-def _extract_person_crops() -> List[np.ndarray]:
-    """Extract real pedestrian crops from bundled Ultralytics sample images."""
-    from ultralytics import YOLO
+MARKET_TEST = PROJECT_ROOT / "data" / "market1501" / "bounding_box_test"
+STREET = PROJECT_ROOT / "data" / "street_cameras"
+W, H, FPS, DURATION = 960, 540, 15, 10.0
+PERSON_H = 250  # piksel; Market kesiti 128x64 -> yaklasik 2x buyutulur
 
-    assets_dir = pathlib.Path(ultralytics.__file__).parent / "assets"
-    weights = str(DEFAULT_WEIGHTS_PATH) if DEFAULT_WEIGHTS_PATH.exists() else "yolo11n.pt"
-    model = YOLO(weights)
-
-    crops: List[np.ndarray] = []
-    for img_name in ("bus.jpg", "zidane.jpg"):
-        img_path = assets_dir / img_name
-        if not img_path.exists():
-            continue
-        img = cv2.imread(str(img_path))
-        if img is None:
-            continue
-        res = model.predict(img, classes=[0], conf=0.45, verbose=False)
-        if not res or res[0].boxes is None:
-            continue
-        for box in res[0].boxes.xyxy.cpu().numpy():
-            x1, y1, x2, y2 = [int(round(v)) for v in box]
-            if (y2 - y1) >= 120 and (x2 - x1) >= 45:
-                crop = img[max(0, y1) : y2, max(0, x1) : x2].copy()
-                crops.append(crop)
-
-    if not crops:
-        # Fallback textured silhouette if assets are unavailable
-        fallback = np.zeros((220, 90, 3), dtype=np.uint8)
-        fallback[10:45, 28:62] = (180, 195, 220)
-        fallback[45:130, 18:72] = (35, 35, 45)
-        fallback[130:215, 22:68] = (130, 75, 40)
-        crops.append(fallback)
-    return crops
+TARGET = "0075"  # kadin, kirmizi tisort, siyah pantolon, siyah sirt cantasi, kisa sac
+TARGET_TEXT = "kırmızı tişörtlü, siyah pantolonlu, sırt çantalı kadın"
+# kamera -> (arka plan videosu, isik, [(kimlik, Market kamera no, giris sn, cikis sn, yon, derinlik)])
+# derinlik: "yakin" (alt, buyuk) / "uzak" (ust, kucuk). Farkli derinlikteki kisiler kesisirken
+# tamamen ust uste binmez; gercek sahnede de insanlar farkli uzakliklardan gecer.
+CAMERAS: Dict[str, Tuple[str, str, List[Tuple[str, int, float, float, int, str]]]] = {
+    "Kamera_1_DisAlan_Gunduz": ("Street_01_TownCentre_CCTV.avi", "day", [
+        ("0004", 2, 0.5, 5.0, +1, "uzak"),   # celdirici: kirmizi ust + sirt cantasi ama ERKEK ve SORTLU
+        (TARGET, "0075_c1s1_011526_01", 3.5, 8.8, -1, "yakin"),
+        ("0001", 1, 6.0, 9.8, +1, "uzak"),   # celdirici: beyaz ust, beyaz alt
+    ]),
+    "Kamera_2_Depo_SariIsik": ("Street_09_Worker_Zone.mp4", "sodium", [
+        ("0192", 2, 0.3, 4.6, -1, "uzak"),   # celdirici: kirmizi ust, siyah pantolon, kadin ama CANTASIZ
+        (TARGET, "0075_c5s1_011751_01", 3.0, 8.0, +1, "yakin"),
+        ("0366", 1, 5.5, 9.8, -1, "uzak"),   # celdirici: sari ust, siyah sort
+    ]),
+    "Kamera_3_Koridor_GeceIR": ("Street_02_Pedestrian_Corridor.mp4", "ir", [
+        ("0004", 3, 0.4, 4.4, -1, "uzak"),
+        (TARGET, "0075_c4s1_011976_01", 4.6, 9.6, -1, "yakin"),  # sagdan girer (celdirici solda cikar)
+    ]),
+}
+DEPTH = {"yakin": (0.97, 1.0), "uzak": (0.74, 0.70)}  # (ayak hizasi / H, boy carpani)
+# Hedefin goruntuleri, tarifte gecen kiyafetin (kirmizi ust, sirt cantasi) GORUNDUGU acilardan
+# secildi: tanik da gordugunu tarif eder. Referans foto videolarda KULLANILMAYAN kameradan (c2).
+REFERENCE_IMAGE = "0075_c2s1_010726_01"
 
 
-def _style_person_with_outfit(
-    base_crop: np.ndarray,
-    upper_bgr: Tuple[int, int, int],
-    lower_bgr: Tuple[int, int, int],
-    bag_bgr: Tuple[int, int, int] | None,
-    target_height: int = 210,
-) -> np.ndarray:
-    """Resize a real person crop and tint upper/lower outfit + optional backpack."""
-    h, w = base_crop.shape[:2]
-    new_w = max(56, int(round(w * (target_height / float(h)))))
-    person = cv2.resize(base_crop, (new_w, target_height), interpolation=cv2.INTER_AREA)
-
-    # Subtle color tint on torso (upper) and legs (lower) while keeping real texture
-    upper_slice = person[int(target_height * 0.18) : int(target_height * 0.48), :]
-    tint_u = np.full_like(upper_slice, upper_bgr)
-    person[int(target_height * 0.18) : int(target_height * 0.48), :] = cv2.addWeighted(
-        upper_slice, 0.40, tint_u, 0.60, 0
-    )
-
-    lower_slice = person[int(target_height * 0.50) : int(target_height * 0.88), :]
-    tint_l = np.full_like(lower_slice, lower_bgr)
-    person[int(target_height * 0.50) : int(target_height * 0.88), :] = cv2.addWeighted(
-        lower_slice, 0.42, tint_l, 0.58, 0
-    )
-
-    if bag_bgr is not None:
-        bx1 = int(new_w * 0.04)
-        bx2 = int(new_w * 0.42)
-        by1 = int(target_height * 0.22)
-        by2 = int(target_height * 0.52)
-        cv2.rectangle(person, (bx1, by1), (bx2, by2), bag_bgr, -1)
-        cv2.rectangle(person, (bx1, by1), (bx2, by2), (20, 20, 20), 2)
-        # Backpack strap hint
-        cv2.line(person, (bx2 - 6, by1), (bx2 - 2, int(target_height * 0.18)), (25, 25, 25), 3)
-
-    return person
+def market_image(pid: str, cam) -> np.ndarray:
+    """Belirli bir dosya adi (str) ya da kimligin o kameradaki en buyuk dosyali kesiti (int)."""
+    if isinstance(cam, str):
+        return cv2.imread(str(MARKET_TEST / f"{cam}.jpg"))
+    paths = sorted(MARKET_TEST.glob(f"{pid}_c{cam}s*.jpg"), key=lambda p: -p.stat().st_size)
+    if not paths:
+        paths = sorted(MARKET_TEST.glob(f"{pid}_c*.jpg"), key=lambda p: -p.stat().st_size)
+    return cv2.imread(str(paths[0]))
 
 
-def _make_cctv_background(width: int = 640, height: int = 360, warm_cast: bool = False, night_ir: bool = False) -> np.ndarray:
-    bg = np.full((height, width, 3), (175, 178, 182), dtype=np.uint8)
-    # Sky/wall upper band & sidewalk lower band
-    bg[:140, :] = (205, 195, 185)
-    bg[140:210, :] = (165, 165, 170)
-    bg[210:, :] = (135, 138, 142)
-    # Building pillars / windows for realistic background texture
-    for x in range(40, width, 150):
-        cv2.rectangle(bg, (x, 20), (x + 70, 140), (150, 145, 140), -1)
-        cv2.rectangle(bg, (x + 12, 36), (x + 58, 95), (215, 220, 225), -1)
-    cv2.line(bg, (0, 210), (width, 210), (105, 105, 110), 2)
-
-    if warm_cast:
-        # Simulate yellow-orange streetlamp cast
-        cast = np.full_like(bg, (45, 165, 235))
-        bg = cv2.addWeighted(bg, 0.58, cast, 0.42, 0)
-    if night_ir:
-        gray = cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY)
-        bg = cv2.cvtColor((gray * 0.72).astype(np.uint8), cv2.COLOR_GRAY2BGR)
-    return bg
+def median_background(video: Path, n: int = 40) -> np.ndarray:
+    """Videodan esit aralikli n kare al, piksel bazinda medyan -> yuruyenlerden arinmis arka plan."""
+    cap = cv2.VideoCapture(str(video))
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 300
+    frames = []
+    for i in np.linspace(0, total - 1, n).astype(int):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
+        ok, f = cap.read()
+        if ok:
+            frames.append(cv2.resize(f, (W, H)))
+    cap.release()
+    return np.median(np.stack(frames), axis=0).astype(np.uint8)
 
 
-def _write_camera_clip(
-    out_path: Path,
-    bg_template: np.ndarray,
-    actors: List[Tuple[np.ndarray, float, float, int, int]],
-    duration_sec: float = 8.0,
-    fps: float = 15.0,
-    warm_cast: bool = False,
-    night_ir: bool = False,
-    cam_label: str = "CAM",
-) -> None:
-    """actors: list of (sprite_bgr, start_sec, end_sec, x_start, x_end)."""
-    h, w = bg_template.shape[:2]
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    writer = cv2.VideoWriter(str(out_path), fourcc, fps, (w, h))
-    total_frames = int(round(duration_sec * fps))
+def person_mask(img: np.ndarray) -> np.ndarray:
+    """GrabCut ile kisiyi kesitin arka planindan ayir, kenarlari yumusat (alfa maskesi 0..1).
 
-    for f_idx in range(total_frames):
-        t = f_idx / fps
-        frame = bg_template.copy()
+    GrabCut: kutunun disi kesin arka plan kabul edilir; renk dagilimlari (Gauss karisimlari)
+    ve komsu pikseller arasi benzerlikten kurulan grafta en kucuk kesim ile on plan bulunur.
+    """
+    h, w = img.shape[:2]
+    # On bilgi: kenar seritleri kesin arka plan, govde ekseni boyunca ince elips kesin kisi,
+    # gerisi "muhtemel". Dusuk cozunurlukte koyu pantolon arka plana benzediginde bile
+    # bacaklar govde ekseniyle birlikte kalir.
+    mask = np.full((h, w), cv2.GC_PR_BGD, np.uint8)
+    cv2.ellipse(mask, (w // 2, h // 2), (int(w * 0.40), int(h * 0.49)), 0, 0, 360, cv2.GC_PR_FGD, -1)
+    core = np.zeros((h, w), np.uint8)
+    cv2.ellipse(core, (w // 2, int(h * 0.52)), (int(w * 0.13), int(h * 0.44)), 0, 0, 360, 1, -1)
+    mask[core == 1] = cv2.GC_FGD
+    edge = max(2, int(w * 0.04))
+    mask[:, :edge] = cv2.GC_BGD
+    mask[:, -edge:] = cv2.GC_BGD
+    bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+    cv2.grabCut(img, mask, None, bgd, fgd, 6, cv2.GC_INIT_WITH_MASK)
+    fg = np.where((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 1.0, 0.0).astype(np.float32)
+    fg = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))  # kucuk delikleri kapat
+    fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))   # kopuk lekeleri sil
+    return cv2.GaussianBlur(fg, (7, 7), 0)[..., None]
 
-        for sprite, t0, t1, x0, x1 in actors:
-            if t0 <= t <= t1:
-                alpha = (t - t0) / max(1e-6, t1 - t0)
-                sh, sw = sprite.shape[:2]
-                cx = int(round(x0 + alpha * (x1 - x0)))
-                cy = h - sh - 24
-                px1 = max(0, cx)
-                py1 = max(0, cy)
-                px2 = min(w, cx + sw)
-                py2 = min(h, cy + sh)
-                if px2 > px1 and py2 > py1:
-                    sx1 = px1 - cx
-                    sy1 = py1 - cy
-                    patch = sprite[sy1 : sy1 + (py2 - py1), sx1 : sx1 + (px2 - px1)].copy()
-                    if warm_cast:
-                        cast = np.full_like(patch, (35, 155, 225))
-                        patch = cv2.addWeighted(patch, 0.62, cast, 0.38, 0)
-                    if night_ir:
-                        g = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
-                        patch = cv2.cvtColor(g, cv2.COLOR_GRAY2BGR)
-                    frame[py1:py2, px1:px2] = patch
 
-        cv2.putText(
-            frame,
-            f"{cam_label} | {t:05.2f}s",
-            (12, 24),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.6,
-            (240, 240, 240),
-            2,
-        )
-        writer.write(frame)
+def apply_light(frame: np.ndarray, light: str, rng: np.random.Generator) -> np.ndarray:
+    if light == "sodium":  # sari sokak lambasi: mavi kanal bastirilir, kirmizi/yesil yukselir
+        f = frame.astype(np.float32) * np.array([0.55, 0.92, 1.18], np.float32)
+        return np.clip(f * 0.85, 0, 255).astype(np.uint8)
+    if light == "ir":  # gece IR: renk yok, kontrast dusuk, sensor gurultusu var
+        g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        g = 0.65 * g + 40 + rng.normal(0, 6, g.shape)
+        return cv2.cvtColor(np.clip(g, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+    return frame
 
+
+def render_camera(name: str, bg: np.ndarray, light: str, actors, out_dir: Path) -> List[dict]:
+    rng = np.random.default_rng(abs(hash(name)) % 2**32)
+    sprites = []
+    for pid, cam, t0, t1, direction, depth in actors:
+        img = market_image(pid, cam)
+        foot, size = DEPTH[depth]
+        ph = int(PERSON_H * size)
+        img = cv2.resize(img, (int(img.shape[1] * ph / img.shape[0]), ph), interpolation=cv2.INTER_CUBIC)
+        if direction < 0:
+            img = cv2.flip(img, 1)  # sola yuruyen kisi sola baksin
+        sprites.append((pid, img, person_mask(img), t0, t1, direction, int(H * foot)))
+    sprites.sort(key=lambda sp: sp[-1])  # once uzaktakiler cizilir, yakindakiler onlarin onune
+
+    path = out_dir / f"{name}.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (W, H))
+    for fi in range(int(DURATION * FPS)):
+        t = fi / FPS
+        frame = bg.astype(np.float32).copy()
+        for pid, img, mask, t0, t1, direction, base_y in sprites:
+            if not (t0 <= t <= t1):
+                continue
+            u = (t - t0) / (t1 - t0)
+            x_start, x_end = (-img.shape[1] * 0.3, W - img.shape[1] * 0.7) if direction > 0 else (W - img.shape[1] * 0.7, -img.shape[1] * 0.3)
+            x = int(x_start + u * (x_end - x_start))
+            y = base_y - img.shape[0] + int(3 * np.sin(t * 9))  # adim ritmiyle hafif sallanma
+            x0, x1 = max(0, x), min(W, x + img.shape[1])
+            if x1 <= x0:
+                continue
+            sx0 = x0 - x
+            region = frame[y : y + img.shape[0], x0:x1]
+            a = mask[:, sx0 : sx0 + (x1 - x0)]
+            region[:] = a * img[:, sx0 : sx0 + (x1 - x0)] + (1 - a) * region
+        out = apply_light(frame.astype(np.uint8), light, rng)
+        cv2.putText(out, f"{name.replace('_', ' ')}  {t:05.2f}s", (12, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.65,
+                    (235, 235, 235), 2)
+        writer.write(out)
     writer.release()
+    return [{"person_id": pid, "start_sec": t0, "end_sec": t1, "is_target": pid == TARGET}
+            for pid, _, _, t0, t1, _, _ in sprites]
 
 
 def generate_demo_suite(output_dir: Path = DEMO_DIR) -> List[Path]:
-    """Create 3 multi-camera demo clips + 1 target reference image."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    crops = _extract_person_crops()
-    target_base = crops[0]
-    distractor_base = crops[1] if len(crops) > 1 else crops[0]
-
-    # Target: Black jacket, blue pants, RED backpack
-    target_with_bag = _style_person_with_outfit(
-        target_base,
-        upper_bgr=(28, 28, 32),
-        lower_bgr=(155, 70, 35),
-        bag_bgr=(25, 28, 220),
-    )
-    # Same target person in Camera 3 without visible bag (tests Re-ID)
-    target_no_bag = _style_person_with_outfit(
-        target_base,
-        upper_bgr=(28, 28, 32),
-        lower_bgr=(155, 70, 35),
-        bag_bgr=None,
-    )
-    # Distractor: White top, black pants, BLUE bag
-    distractor_blue_bag = _style_person_with_outfit(
-        distractor_base,
-        upper_bgr=(230, 230, 230),
-        lower_bgr=(30, 30, 35),
-        bag_bgr=(215, 75, 30),
-    )
-
-    ref_path = output_dir / "target_reference.jpg"
-    cv2.imwrite(str(ref_path), target_with_bag)
-
-    cam1 = output_dir / "Camera_01_Meydan_Gunduz.mp4"
-    cam2 = output_dir / "Camera_02_Sokak_SariIsik.mp4"
-    cam3 = output_dir / "Camera_03_Istasyon_GeceIR.mp4"
-
-    _write_camera_clip(
-        cam1,
-        _make_cctv_background(warm_cast=False, night_ir=False),
-        actors=[
-            (distractor_blue_bag, 2.2, 4.8, 40, 480),
-            (target_with_bag, 4.5, 7.8, 520, 60),
-        ],
-        duration_sec=10.0,
-        cam_label="CAM-01 MEYDAN",
-    )
-
-    _write_camera_clip(
-        cam2,
-        _make_cctv_background(warm_cast=True, night_ir=False),
-        actors=[
-            (target_with_bag, 3.0, 6.8, 60, 520),
-        ],
-        duration_sec=10.0,
-        warm_cast=True,
-        cam_label="CAM-02 SOKAK (SARI ISIK)",
-    )
-
-    _write_camera_clip(
-        cam3,
-        _make_cctv_background(warm_cast=False, night_ir=True),
-        actors=[
-            (distractor_blue_bag, 2.0, 4.2, 500, 120),
-            (target_no_bag, 4.8, 8.0, 80, 510),
-        ],
-        duration_sec=10.0,
-        night_ir=True,
-        cam_label="CAM-03 ISTASYON (GECE IR)",
-    )
-
-    return [cam1, cam2, cam3, ref_path]
+    for old in output_dir.glob("*.mp4"):
+        old.unlink()  # eski sentetik demo videolari
+    gt = {"target_id": TARGET, "target_description": TARGET_TEXT, "cameras": {}}
+    paths: List[Path] = []
+    for i, (name, (video, light, actors)) in enumerate(CAMERAS.items()):
+        bg = median_background(STREET / video)
+        gt["cameras"][name] = {"order": i, "light": light, "people": render_camera(name, bg, light, actors, output_dir)}
+        paths.append(output_dir / f"{name}.mp4")
+    ref = market_image(TARGET, REFERENCE_IMAGE)
+    cv2.imwrite(str(output_dir / "target_reference.jpg"), ref)
+    (output_dir / "ground_truth.json").write_text(json.dumps(gt, indent=2, ensure_ascii=False), encoding="utf-8")
+    return paths + [output_dir / "target_reference.jpg"]
 
 
 if __name__ == "__main__":
-    created = generate_demo_suite()
-    for p in created:
-        print(f"Generated: {p}")
+    for p in generate_demo_suite():
+        print("Uretildi:", p)

@@ -1,0 +1,139 @@
+{
+  "query": "kırmızı tişörtlü, siyah pantolonlu, sırt çantalı kadın",
+  "target_id": "0075",
+  "tracks": 8,
+  "tarif": {
+    "cameras_top1_correct": "2/3",
+    "route": [
+      [
+        "Kamera_1_DisAlan_Gunduz",
+        "0075"
+      ],
+      [
+        "Kamera_2_Depo_SariIsik",
+        "0075"
+      ]
+    ],
+    "route_precision": "2/2",
+    "route_recall": "2/3",
+    "per_camera": {
+      "Kamera_1_DisAlan_Gunduz": {
+        "top": "0075",
+        "top_score": 0.467,
+        "ranking": [
+          [
+            "0075",
+            0.467
+          ],
+          [
+            "0004",
+            0.442
+          ],
+          [
+            "0001",
+            0.062
+          ]
+        ]
+      },
+      "Kamera_2_Depo_SariIsik": {
+        "top": "0075",
+        "top_score": 0.582,
+        "ranking": [
+          [
+            "0075",
+            0.582
+          ],
+          [
+            "0192",
+            0.513
+          ],
+          [
+            "0366",
+            0.302
+          ]
+        ]
+      },
+      "Kamera_3_Koridor_GeceIR": {
+        "top": "0004",
+        "top_score": 0.325,
+        "ranking": [
+          [
+            "0004",
+            0.325
+          ],
+          [
+            "0075",
+            0.3
+          ]
+        ]
+      }
+    }
+  },
+  "tarif+referans_foto": {
+    "cameras_top1_correct": "3/3",
+    "route": [
+      [
+        "Kamera_1_DisAlan_Gunduz",
+        "0075"
+      ],
+      [
+        "Kamera_2_Depo_SariIsik",
+        "0075"
+      ]
+    ],
+    "route_precision": "2/2",
+    "route_recall": "2/3",
+    "per_camera": {
+      "Kamera_1_DisAlan_Gunduz": {
+        "top": "0075",
+        "top_score": 0.457,
+        "ranking": [
+          [
+            "0075",
+            0.457
+          ],
+          [
+            "0004",
+            0.413
+          ],
+          [
+            "0001",
+            0.012
+          ]
+        ]
+      },
+      "Kamera_2_Depo_SariIsik": {
+        "top": "0075",
+        "top_score": 0.613,
+        "ranking": [
+          [
+            "0075",
+            0.613
+          ],
+          [
+            "0192",
+            0.564
+          ],
+          [
+            "0366",
+            0.041
+          ]
+        ]
+      },
+      "Kamera_3_Koridor_GeceIR": {
+        "top": "0075",
+        "top_score": 0.37,
+        "ranking": [
+          [
+            "0075",
+            0.37
+          ],
+          [
+            "0004",
+            0.364
+          ]
+        ]
+      }
+    }
+  }
+}

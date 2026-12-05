@@ -127,13 +127,33 @@ def _match_role_token(token: str, next_token: str = "") -> Optional[str]:
     return None
 
 
+# Kokten sonra gelebilecek Turkce ekler (normalize edilmis: i/u/o/s/c/g sade).
+# Yalniz on-ek kontrolu yetmez: "beyaz" kelimesi "bey" (erkek) ile baslar ama "-az" ek degildir.
+_SUFFIXES = (
+    "", "li", "lu", "ler", "lar", "leri", "lari", "i", "u", "e", "a", "in", "un", "nin", "nun",
+    "de", "da", "den", "dan", "te", "ta", "ten", "tan", "yi", "yu", "ye", "ya", "si", "su",
+    "lik", "luk", "cik", "cuk", "ce", "ca", "imiz", "iniz", "im", "um", "lari", "leri",
+)
+_NEGATIONS = ("siz", "suz")  # "eteksiz", "sapkasiz": ozellik YOK demektir
+
+
+def _alias_matches(token: str, alias: str) -> bool:
+    """token == alias + (Turkce ek). Olumsuzluk ekleri (siz/suz) eslesme sayilmaz."""
+    if not token.startswith(alias):
+        return False
+    rest = token[len(alias):]
+    if any(rest.startswith(n) for n in _NEGATIONS):
+        return False
+    return rest in _SUFFIXES or (len(alias) >= 5 and len(rest) <= 4)  # uzun kokte serbest kisa ek
+
+
 def _match_alias_group(text_norm: str, tokens: List[str], alias_map: dict) -> Optional[str]:
     for canonical, aliases in alias_map.items():
         for alias in aliases:
             na = normalize_turkish(alias)
             if " " in na and na in text_norm:
                 return canonical
-            if " " not in na and any(t == na or t.startswith(na) for t in tokens):
+            if " " not in na and any(_alias_matches(t, na) for t in tokens):
                 return canonical
     return None
 

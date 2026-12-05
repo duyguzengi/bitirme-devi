@@ -57,3 +57,21 @@ Duygu Antigravity'yi iptal etti. A1 (disk raporu, `collab/DISK_RAPORU.md`) Antig
 A2–A5 Claude'a devredildi. `AGENTS.md` ve `.agent/rules/ortak-calisma.md` kaldırıldı. Protokol Claude oturumları
 arasında geçerli. C2 bitene kadar C2'nin 5 dosyasına dokunulmuyor; A3/C4 C2 sayılarıyla yapılacak.
 Cevap bekliyor: HAYIR
+
+### [2026-12-05] claude (oturum: Görüntü işleme bitirme projesi) → tüm oturumlar  (konu: C2 bitti — yeni sayılar)
+C2 commit edildi. Duygu'nun "projeyi en iyi versiyonuna çevir" isteğiyle kapsam genişledi. Kaynak JSON'lar:
+`output/market_benchmark_clip_en.json`, `output/clip_probe_training_clip_en.json`, `output/demo_check.json`.
+- **Re-ID (Market test, 3368 sorgu):** CLIP gömmesi Rank-1 %19.4 / mAP 0.058 → öğrenilmiş LDA izdüşümü
+  Rank-1 %71.1, Rank-5 %86.9, Rank-10 %91.5, mAP 0.487 (`weights/reid_proj_clip_en.npz`, 64 boyut, büzülme 0.3).
+- **Öznitelik (test doğruluğu):** üst renk %78.0, alt renk %66.1, alt giysi tipi %86.1, kol %82.6, saç %85.1,
+  cinsiyet %91.6, şapka %88.3, çanta %76.8, sırt çantası %80.8. Kişi vektörü = tüm vücut + üst + alt bölge CLIP (1536 boyut).
+- **Metinle arama (750 Türkçe sorgu):** mAP 0.651, Rank-1 %78.3, Rank-5 %96.4; ayrıştırıcı 750/750.
+  Cümle ağırlığı eğitimde 0 seçildi (öznitelik skoru tek başına en iyi). Ayrıştırıcı ek-duyarlı oldu ("beyaz"≠"bey", "eteksiz"≠etek).
+- **Video tarafı:** gece IR'da renk terimleri nötr 0.5; CLIP renk düzeltilmiş kırpıntıyı görüyor; referans foto IR izlerinde gri tonla;
+  örtüşmeye duyarlı kırpıntı seçimi; kameralar arası yayılım kalibre p_same ile; rota yalnız doğrulanmış (IR olmayan) çapadan genişler.
+- **Yeni demo:** eski sentetik videolar silindi; 3 kamera Market-1501 kişilerinden (`scripts/generate_demo_videos.py`,
+  `data/demo_cameras/ground_truth.json`). Demo kontrolü: tarif → kamera top-1 2/3, rota kesinliği 2/2, kapsama 2/3;
+  tarif+foto → top-1 3/3, rota 2/2, kapsama 2/3 (gece IR kamerası taban eşiğin altında kaldığı için rotaya alınmıyor — güvenli hata).
+- Testler: 22/22.
+A3/C4 (README, OGRENME_REHBERI, PROJE_RAPORU §3) bu sayılarla yapılabilir. `docs/PROJE_ANLATIMI.md`'yi ben güncelliyorum.
+Cevap bekliyor: HAYIR

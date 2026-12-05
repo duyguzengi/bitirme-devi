@@ -174,6 +174,8 @@ class TestScoring(unittest.TestCase):
         tr.night_ir_frames = 3
         m = score_track(tr, parse_search_query("kırmızı ceketli"), None, cfg)
         self.assertNotIn("upper_color", m.score_breakdown)
+        # renk silinmez, "dogrulanamadi" olarak notr 0.5 girer (skor sisirilmesin)
+        self.assertEqual(m.score_breakdown["upper_color_ir_bilinmiyor"], 0.5)
 
     def test_letterbox_keeps_whole_person(self) -> None:
         tall = np.full((128, 64, 3), 255, dtype=np.uint8)
@@ -193,6 +195,13 @@ class TestScoring(unittest.TestCase):
         self.assertEqual((q.hat, q.hat_color, q.lower_type), (True, "red", "shorts"))
         self.assertEqual((q.lower_color, q.shoe_color, q.gender), ("gray", "white", "male"))
         self.assertIsNone(parse_search_query("siyah ceketli kişi").lower_type)
+
+    def test_parser_suffix_aware_aliases(self) -> None:
+        # "beyaz" "bey" ile baslar ama erkek demek degildir; "eteksiz" etek YOK demektir
+        self.assertIsNone(parse_search_query("beyaz üstlü kişi").gender)
+        self.assertEqual(parse_search_query("bayan").gender, "female")
+        self.assertIsNone(parse_search_query("eteksiz kadın").lower_type)
+        self.assertEqual(parse_search_query("bermudalı yaşlı erkek").lower_type, "shorts")
 
     def test_sentence_term_enters_score(self) -> None:
         cfg = PipelineConfig(clip_enabled=False)
@@ -225,10 +234,47 @@ class TestRoute(unittest.TestCase):
         ms = [_match("Cam1", 0.90, 5.0), _match("Cam3", 0.55, 20.0)]
         self.assertEqual([m.camera_name for m in select_route(ms, 0.30, cfg)], ["Cam1"])
 
+    def test_route_keeps_weak_camera_if_same_person(self) -> None:
+        cfg = PipelineConfig(clip_enabled=False)
+        ms = [_match("Cam1", 0.90, 5.0), _match("Cam3", 0.55, 20.0)]
+        # tarif zayif ama ogrenilmis Re-ID "ayni kisi" diyorsa rotaya girer
+        route = select_route(ms, 0.30, cfg, same_person=lambda a, b: 0.8)
+        self.assertEqual([m.camera_name for m in route], ["Cam1", "Cam3"])
+        route = select_route(ms, 0.30, cfg, same_person=lambda a, b: 0.1)
+        self.assertEqual([m.camera_name for m in route], ["Cam1"])
+        # kimligi dogrulanan aday mutlak 0.45 esiginin altinda olsa da (min_score ustunde) girer
+        ms = [_match("Cam1", 0.70, 5.0), _match("Cam2", 0.40, 15.0)]
+        self.assertEqual(len(select_route(ms, 0.30, cfg, same_person=lambda a, b: 0.9)), 2)
+        self.assertEqual(len(select_route(ms, 0.30, cfg, same_person=lambda a, b: 0.2)), 1)
+
     def test_route_absolute_floor_and_empty(self) -> None:
         cfg = PipelineConfig(clip_enabled=False)  # route_min_score = 0.45
         self.assertEqual(select_route([_match("Cam1", 0.40, 0.0)], 0.30, cfg), [])
         self.assertEqual(select_route([], 0.30, cfg), [])
+
+
+
+class TestPersonVectors(unittest.TestCase):
+    def test_mean_person_normalizes_each_block(self) -> None:
+        from src.matching.clip_attributes import CLIPAttributeModel
+
+        rng = np.random.default_rng(0)
+        feats = rng.normal(size=(5, 1536)).astype(np.float32)
+        v = CLIPAttributeModel.mean_person(feats)
+        self.assertEqual(v.shape, (1536,))
+        for k in range(3):  # tum / ust / alt bloklarinin her biri birim uzunlukta
+            self.assertAlmostEqual(float(np.linalg.norm(v[k * 512 : (k + 1) * 512])), 1.0, places=4)
+
+    def test_reid_thresholds_fall_back_to_config(self) -> None:
+        from src.search.video_searcher import appearance_vectors, reid_thresholds
+
+        cfg = PipelineConfig(clip_enabled=False)
+        self.assertEqual(reid_thresholds(None, cfg), (cfg.reid_sim_low, cfg.reid_sim_high, cfg.cross_cam_min_sim))
+        tr = _synthetic_track((25, 25, 30), (180, 75, 30))
+        tr.clip_embedding = np.ones(512, dtype=np.float32)
+        self.assertEqual(appearance_vectors(tr).shape, (512,))
+        tr.reid_embedding = np.ones(128, dtype=np.float32)
+        self.assertEqual(appearance_vectors(tr).shape, (128,))  # ogrenilmis Re-ID varsa o kullanilir
 
 
 if __name__ == "__main__":
