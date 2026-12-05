@@ -10,9 +10,9 @@ sunum, dürüst ve ölçülmüş sonuçlar.
 
 | ID | Görev | Dosyalar | Durum |
 |---|---|---|---|
-| C1 | Rota filtresi (`route_min_score`, `route_rel_to_best`) için birim testi | `tests/` | BEKLIYOR |
+| C1 | Rota filtresi (`route_min_score`, `route_rel_to_best`) için birim testi | `tests/`, `src/search/video_searcher.py` | INCELEMEDE (commit 66dd0f40e) |
 | C2 | Kameralar arası Re-ID iyileştirme (İSTİŞARE-1 sonucuna göre), Market-1501'de yeniden ölç | `src/matching/`, `src/train/`, `src/eval/` | BEKLIYOR (İSTİŞARE-1 bekleniyor) |
-| C3 | `docs/PROJE_RAPORU.md` baştan yazımı: eski dairesel %93 tablolarını çıkar, güncel Market sonuçları, sınırlamalar, gelecek çalışma | `docs/PROJE_RAPORU.md` | BEKLIYOR |
+| C3 | `docs/PROJE_RAPORU.md` baştan yazımı: eski dairesel %93 tablolarını çıkar, güncel Market sonuçları, sınırlamalar, gelecek çalışma | `docs/PROJE_RAPORU.md` | INCELEMEDE |
 | C4 | A3'ün tutarlılık raporundaki hataları düzelt | `README.md`, `docs/*` (claude'a ait olanlar) | BEKLIYOR (A3 sonrası) |
 
 ## Antigravity
