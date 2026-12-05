@@ -23,7 +23,7 @@ from src.preprocessing.color_constancy import (
     is_night_ir_frame,
 )
 from src.preprocessing.motion_gate import MotionGate
-from src.search.video_searcher import score_track
+from src.search.video_searcher import SearchMatch, score_track, select_route
 from src.tracking.person_tracker import TrackedPerson, associate_bags_to_persons
 
 
@@ -202,6 +202,33 @@ class TestScoring(unittest.TestCase):
         lo = score_track(tr, q, None, cfg, sentence_p=0.1)
         self.assertIn("sentence_match", hi.score_breakdown)
         self.assertGreater(hi.total_score, lo.total_score)
+
+
+def _match(cam: str, score: float, start: float, track_id: int = 1) -> SearchMatch:
+    return SearchMatch(
+        camera_name=cam, video_path=f"{cam}.mp4", track_id=track_id, start_sec=start, end_sec=start + 5,
+        best_frame_sec=start, total_score=score, score_breakdown={}, reasons=[], detected_bag_class=None,
+        detected_bag_color=None, detected_upper_color=None, detected_lower_color=None, is_night_ir=False,
+    )
+
+
+class TestRoute(unittest.TestCase):
+    def test_route_keeps_best_per_camera_in_time_order(self) -> None:
+        cfg = PipelineConfig(clip_enabled=False)
+        ms = [_match("Cam2", 0.80, 30.0), _match("Cam1", 0.75, 10.0), _match("Cam1", 0.70, 50.0, track_id=2)]
+        route = select_route(ms, 0.30, cfg)
+        self.assertEqual([(m.camera_name, m.start_sec) for m in route], [("Cam1", 10.0), ("Cam2", 30.0)])
+
+    def test_route_drops_weak_camera_relative_to_best(self) -> None:
+        cfg = PipelineConfig(clip_enabled=False)  # route_rel_to_best = 0.70
+        # Cam3 adayi mutlak esigi (0.45) geciyor ama en iyinin %70'inin (0.63) altinda -> rotada yok
+        ms = [_match("Cam1", 0.90, 5.0), _match("Cam3", 0.55, 20.0)]
+        self.assertEqual([m.camera_name for m in select_route(ms, 0.30, cfg)], ["Cam1"])
+
+    def test_route_absolute_floor_and_empty(self) -> None:
+        cfg = PipelineConfig(clip_enabled=False)  # route_min_score = 0.45
+        self.assertEqual(select_route([_match("Cam1", 0.40, 0.0)], 0.30, cfg), [])
+        self.assertEqual(select_route([], 0.30, cfg), [])
 
 
 if __name__ == "__main__":

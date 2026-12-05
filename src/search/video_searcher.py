@@ -410,17 +410,24 @@ class MultiCameraSearcher:
 
         matches = sorted((m for _, _, m in scored if m.total_score >= min_score), key=lambda m: -m.total_score)
 
-        # Rota: her kamerada en iyi aday, zamana gore sirali. Bir kameranin adayi hem
-        # mutlak esigi (0.45) hem de genel en iyi adayin %70'ini gecmeli: kisi o kamerada
-        # hic yoksa oradaki "en iyi" aday baska biridir ve genelde belirgin sekilde zayiftir.
-        top = matches[0].total_score if matches else 0.0
-        route_min = max(min_score, self.config.route_min_score, self.config.route_rel_to_best * top)
-        best_per_cam: Dict[str, SearchMatch] = {}
-        for m in matches:
-            if m.total_score >= route_min and m.camera_name not in best_per_cam:
-                best_per_cam[m.camera_name] = m
-        route = sorted(
-            best_per_cam.values(),
-            key=lambda m: m.absolute_start_time.timestamp() if m.absolute_start_time else m.start_sec,
-        )
+        route = select_route(matches, min_score, self.config)
         return SearchReport(query=query, matches=matches, video_stats=video_stats, route_timeline=route)
+
+
+def select_route(matches: List[SearchMatch], min_score: float, config: PipelineConfig) -> List[SearchMatch]:
+    """Rota: her kamerada en iyi aday, zamana gore sirali.
+
+    Bir kameranin adayi hem mutlak esigi (route_min_score) hem de genel en iyi adayin
+    route_rel_to_best oranini gecmeli: kisi o kamerada hic yoksa oradaki "en iyi" aday
+    baska biridir ve genelde belirgin sekilde zayiftir.
+    """
+    top = max((m.total_score for m in matches), default=0.0)
+    route_min = max(min_score, config.route_min_score, config.route_rel_to_best * top)
+    best_per_cam: Dict[str, SearchMatch] = {}
+    for m in sorted(matches, key=lambda m: -m.total_score):
+        if m.total_score >= route_min and m.camera_name not in best_per_cam:
+            best_per_cam[m.camera_name] = m
+    return sorted(
+        best_per_cam.values(),
+        key=lambda m: m.absolute_start_time.timestamp() if m.absolute_start_time else m.start_sec,
+    )
