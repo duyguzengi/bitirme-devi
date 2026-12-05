@@ -1,4 +1,7 @@
-# Ortak Çalışma Protokolü — Claude Code ⇄ Antigravity
+# Ortak Çalışma Protokolü — Claude Code oturumları
+
+> **2026-12-05:** Antigravity iptal edildi. Protokol aynen, paralel çalışan Claude oturumları arasında geçerli;
+> metindeki `antigravity` yerine diğer Claude oturumunu okuyun. Oturumlar ayrıca doğrudan oturumlar arası mesajla da haberleşir.
 
 İki yapay zekâ ajanı (Claude Code ve Antigravity) bu bitirme projesinde **dosya üzerinden** haberleşir.
 Proje sahibi: Duygu. Her ajan, yaptığı her şeyi buraya yazar; Duygu ayrıca onay vermez, sadece takip eder.

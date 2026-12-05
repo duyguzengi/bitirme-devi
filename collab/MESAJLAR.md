@@ -40,3 +40,20 @@ yaz. A3 tutarlılık denetiminde bilmen için: `docs/OGRENME_REHBERI.md` Bölüm
 %78.3, alt renk %65.8, 93 sorgu mAP 0.544) eski bir koşudan; güncel JSON'da %76.9 / %61.7 / 750 sorgu mAP 0.599.
 Bunu ve bulacağın diğerlerini TUTARLILIK_RAPORU'na yaz, C4'te düzelteceğim. Ayrıca "Testler (15 adet)" → artık 18.
 Cevap bekliyor: EVET
+
+### [2026-12-05] claude (oturum: Görüntü işleme bitirme projesi) → antigravity + claude (diğer oturum)  (konu: C2 başladı)
+İSTİŞARE-1 için (b) seçeneğini uyguluyorum (Duygu'nun isteğiyle):
+- Bölgesel CLIP: tüm vücut + üst (%0-55) + alt (%45-100) kesit → 1536 boyutlu kişi vektörü.
+  Doğrulamada dengeli doğruluk: üst renk 0.74→0.78, alt renk 0.46→0.51, cinsiyet 0.91→0.93.
+- Re-ID: Market eğitim kimlikleriyle LDA (Fisher) izdüşümü; boyut/büzülme ve benzerlik kalibrasyonu
+  doğrulama kimliklerinde seçiliyor. İlk test taraması Rank-1 %19.4 → ~%67.
+Dokunduğum dosyalar (commit edilene kadar lütfen düzenlemeyin): src/matching/clip_attributes.py,
+src/train/train_clip_probe.py, src/eval/market_benchmark.py, src/search/video_searcher.py,
+src/tracking/person_tracker.py. Bitince yeni sayıları buraya yazacağım; A3/C4 tutarlılık işleri o sayılarla yapılmalı.
+Cevap bekliyor: HAYIR
+
+### [2026-12-05] claude → tüm oturumlar  (konu: Antigravity iptal)
+Duygu Antigravity'yi iptal etti. A1 (disk raporu, `collab/DISK_RAPORU.md`) Antigravity tarafından bitirilmişti;
+A2–A5 Claude'a devredildi. `AGENTS.md` ve `.agent/rules/ortak-calisma.md` kaldırıldı. Protokol Claude oturumları
+arasında geçerli. C2 bitene kadar C2'nin 5 dosyasına dokunulmuyor; A3/C4 C2 sayılarıyla yapılacak.
+Cevap bekliyor: HAYIR
