@@ -15,14 +15,14 @@ Okurken ilgili dosyayı yanında aç.
                                               ROI-zoom çanta tespiti (2. aşama, sadece çantasız izler)
                                                                                      │
                                                                                      ▼
-                                   Her iz için Top-K en net kesit ──► CLIP ──► 512 boyutlu vektör
+                Her iz için Top-5 en net kesit ──► CLIP (tüm vücut + üst + alt) ──► 1536 boyutlu vektör
                                                                                      │
  "kırmızı sırt çantalı, siyah ceketli" ──► Türkçe ayrıştırıcı ──► {bag:backpack, bag_color:red, upper:black}
                                                                                      │
                                                                                      ▼
               Her kısıt için olasılık (CLIP probe + HSV füzyonu) ──► Geometrik ortalama ──► Sıralama
                                                                                      │
-                                                        Kameralar arası Re-ID ──► Kronolojik rota
+                              Öğrenilmiş Re-ID (LDA, kalibre) + kameralar arası yayılım ──► Kronolojik rota
 ```
 
 İndeksleme (videoları işleme) **bir kez** yapılır; her yeni tarif sadece vektör çarpımı
@@ -163,52 +163,55 @@ izleri yukarı çekilir — kişi çantasını arkaya almış olsa da yakalanır
 
 ## 5. Sonuçlar
 
-Tüm sayılar `output/market_benchmark.json` dosyasından. Seçimler (α, C) **eğitim** bölümünde yapıldı;
-aşağıdakiler **test** bölümü (eğitimde hiç görülmemiş 750 kimlik).
+Tüm sayılar `output/market_benchmark_clip_en.json` dosyasından (son sistem: bölgesel CLIP + LDA Re-ID).
+Seçimler (α, C, LDA boyutu, cümle ağırlığı) **eğitim** bölümünde yapıldı; aşağıdakiler **test** bölümü
+(eğitimde hiç görülmemiş 750 kimlik). "Eski" sütunlar ilk sürümde aynı protokolle ölçülen değerlerdir.
 
 ### A) Öznitelik doğruluğu (3.368 test sorgu görüntüsü)
 
-| Öznitelik | Çoğunluk tabanı | Eski HSV kuralı | Eski CNN (sahte etiket) | Eski sezgi | CLIP sıfır-atış | **CLIP probe** | **Probe + HSV** |
-|---|---|---|---|---|---|---|---|
-| Üst renk (8 sınıf) | %30.8 | %59.2 | %33.4 | – | %70.8 | %76.6 | **%78.3** |
-| Alt renk (9 sınıf) | %39.9 | %49.2 | %45.2 | – | %30.2 | %64.5 | **%65.8** |
-| Çanta var mı | %59.6 | – | %40.1 | – | %50.2 | **%76.0** | – |
-| Sırt çantası | %74.9 | – | – | – | %80.0 | **%85.5** | – |
-| Cinsiyet | %55.4 | – | – | %55.3 | %87.5 | **%91.1** | – |
+| Öznitelik | Çoğunluk tabanı | Eski HSV kuralı | Eski CNN (sahte etiket) | Eski sezgi | CLIP sıfır-atış | **Son sistem** |
+|---|---|---|---|---|---|---|
+| Üst renk (8 sınıf) | %30.8 | %59.2 | %33.4 | – | %70.8 | **%78.0** |
+| Alt renk (9 sınıf) | %39.9 | %49.2 | %45.2 | – | %30.2 | **%66.1** |
+| Çanta var mı | %59.6 | – | %40.1 | – | %50.2 | **%76.8** |
+| Sırt çantası | %74.9 | – | – | – | %80.0 | **%80.8** |
+| Cinsiyet | %55.4 | – | – | %55.3 | %87.5 | **%91.6** |
+
+(Ham doğruluk. Sırt çantasında taban yüksek olduğundan dengeli doğruluğa da bak: sıfır-atış %65.8 → son sistem %80.9.)
 
 **Okuma:**
 - Eski CNN'in raporda %93 yazan renk doğruluğu gerçek etiketlerde **%33 / %45**; çanta için **%40**, yani
   "hep çanta yok" demekten (%59.6) bile kötü. Dairesel eğitimin somut kanıtı.
 - Eski cinsiyet sezgisi **%55.3** = çoğunluk tabanı (%55.4). Yani hiçbir bilgi taşımıyor.
 - Sıfır-atış CLIP alt renkte **%30** — tabanın bile altında, çünkü üst rengi alta yansıtıyor.
-  Gerçek etiketle eğitilen probe bunu **%64.5**'e çıkarıyor.
-- Klasik HSV, CLIP'e **tamamlayıcı** bilgi katıyor: füzyon her iki renkte de en iyisi.
+  Gerçek etiketle eğitilen probe ve **bölgesel vektör** (alt bölge ayrı kodlanıyor) bunu **%66.1**'e çıkarıyor.
+- Klasik HSV alt renkte hâlâ tamamlayıcı (α=0.6); üst renkte bölgesel probe tek başına en iyisi (α=1.0).
 
-### B) Türkçe tarifle kimlik arama (93 sorgu, 750 kimlik)
-Sorgular: *"kırmızı üstlü, siyah pantolonlu, çantalı kişi"* gibi. Türkçe ayrıştırıcı **93/93** doğru.
-
-| Yöntem | mAP | Rank-1 | Rank-5 |
-|---|---|---|---|
-| Rastgele sıralama | 0.015 | – | – |
-| Eski HSV kuralı | 0.336 | %48.4 | %77.4 |
-| CLIP sıfır-atış | 0.269 | %39.8 | %74.2 |
-| HSV + CLIP sıfır-atış | 0.400 | %52.7 | %82.8 |
-| CLIP probe | 0.506 | %62.4 | %86.0 |
-| **Probe + HSV (son sistem)** | **0.544** | **%65.6** | **%89.2** |
-
-Son sistem eski yönteme göre mAP'de **+%62** (0.336 → 0.544). Doğru kişi 10 sorgunun 9'unda ilk 5 sonuçta.
+### B) Türkçe tarifle kimlik arama (750 zengin sorgu, 750 kimlik)
+Sorgular: *"kısa kollu kırmızı üstlü, gri şortlu, kısa saçlı kişi"* gibi. Türkçe ayrıştırıcı **750/750** doğru.
+Ayrıntılı karşılaştırma Bölüm 5.1'de; son sistem: **mAP 0.651, Rank-1 %78.3, Rank-5 %96.4**.
+Doğru kişi 4 sorgudan 3'ünde ilk sırada, 25 sorgudan 24'ünde ilk 5'te.
 
 ### C) Kameralar arası Re-ID (standart Market protokolü, 3.368 sorgu × 19.732 galeri)
 
 | Yöntem | Rank-1 | Rank-5 | mAP |
 |---|---|---|---|
 | Eski HSV şerit tanımlayıcı | %12.0 | %22.2 | 0.043 |
-| CLIP görüntü vektörü | %19.4 | %33.6 | 0.058 |
+| Ham CLIP görüntü vektörü | %19.4 | %33.6 | 0.058 |
+| **Bölgesel CLIP + LDA izdüşümü (son sistem)** | **%71.1** | **%86.9** | **0.487** |
 
-**Dürüst yorum:** CLIP Re-ID için eğitilmediğinden sınırlı (özel Re-ID modelleri bu veride %90+).
-Ölçüm ayrıca CLIP benzerliklerinin ~0.90 etrafında sıkıştığını gösterdi; kameralar arası eşiği bu
-yüzden 0.94'e çektik. Bu projede Re-ID **yardımcı** sinyal; asıl arama öznitelik tabanlı.
-Geliştirme önerisi: OSNet gibi hazır bir Re-ID modeli eklemek (tezde "gelecek çalışma").
+**Neden ham CLIP zayıftı:** Doğru eşleşmelerin benzerlik medyanı 0.905, yanlışlarınki 0.904 — CLIP iki farklı
+insanı da "tişörtlü yaya" diye aynı yere koyuyor; *ne* olduğunu biliyor, *kim* olduğunu değil.
+**LDA ne yaptı:** Market eğitim bölümünün 751 kimliğini sınıf sayıp, aynı kişiyi yaklaştıran / farklı kişileri
+uzaklaştıran 64 boyutlu doğrusal izdüşümü öğrendi (Fisher ölçütü: sınıf içi saçılma küçük, sınıflar arası büyük).
+Benzerlik doğrulama kimliklerinde ölçülen eşiklerle `p_aynı` olasılığına çevrilir (`docs/PROJE_ANLATIMI.md` Aşama 16).
+Derin Re-ID ağları (OSNet vb.) bu veride %90+ alır; fark, tek doğrusal katman ile uçtan uca eğitim arasındaki farktır.
+
+### D) Uçtan uca demo ve ablasyon
+Market kişilerinden üretilmiş 3 kameralı demoda (`src/eval/demo_check.py`) doğru cevap bilinir: yalnız tarifle
+kamerada ilk sıra 2/3, tarif + fotoğrafla 3/3; rotadaki adımların hepsi doğru kişi (2/2). Gece IR kamerasında
+renk doğrulanamadığı için hedef rotaya alınmıyor (güvenli hata). Aynı demoda MOG2 kapısı ve renk sabitliğinin
+**ölçülebilir katkısı çıkmadı** (`docs/PROJE_RAPORU.md` §3.6) — bunu saklamıyoruz.
 
 ---
 
@@ -232,14 +235,16 @@ Geliştirme önerisi: OSNet gibi hazır bir Re-ID modeli eklemek (tezde "gelecek
    adaylar arasında z-skoru alınıp `sigmoid(1,5·z)` ile olasılığa çevrilir.
 
 **Zengin tariflerle sonuç (750 sorgu, ör. "kısa kollu kırmızı üstlü, gri şortlu, kısa saçlı kişi"):**
+(İlk beş satır bölgesel vektörden önceki sürüm; son satır güncel sistem.)
 
 | Yöntem | mAP | Rank-1 | Rank-5 |
 |---|---|---|---|
 | Yalnız tam cümle — İngilizce CLIP | 0.101 | %11.7 | %35.3 |
 | Yalnız tam cümle — çok dilli CLIP | 0.253 | %33.3 | %65.7 |
-| Öznitelik puanlaması — İngilizce CLIP (**varsayılan**) | 0.599 | **%76.9** | %91.3 |
+| Öznitelik puanlaması — İngilizce CLIP (önceki sürüm) | 0.599 | **%76.9** | %91.3 |
 | Öznitelik puanlaması — çok dilli CLIP | **0.607** | %73.9 | %92.7 |
-| Öznitelik + tam cümle — çok dilli CLIP | 0.604 | %73.9 | **%93.3** |
+| Öznitelik + tam cümle — çok dilli CLIP | 0.604 | %73.9 | %93.3 |
+| **Öznitelik — İngilizce CLIP, bölgesel vektör (son sistem)** | **0.651** | **%78.3** | **%96.4** |
 
 | Yeni öznitelik (dengeli doğruluk, test) | Çoğunluk tabanı | CLIP probe |
 |---|---|---|
@@ -251,9 +256,10 @@ Geliştirme önerisi: OSNet gibi hazır bir Re-ID modeli eklemek (tezde "gelecek
 **Ne öğrendik:**
 - Çok dilli model Türkçeyi 2,5 kat daha iyi anlıyor, ama cümlenin tamamını tek vektöre sıkıştırmak
   "hangi renk hangi giysiye ait" bilgisini kaybettiriyor. Yapılandırılmış öznitelik puanlaması çok daha güçlü.
-- İki model öznitelikte başabaş; Re-ID'de İngilizce CLIP belirgin üstün (Rank-1 %19.4 vs %13.0).
-  Referans fotoğrafla arama buna dayandığı için **İngilizce CLIP varsayılan** kaldı; çok dilli model
-  `CLIP_MODEL=mclip` ile açılıyor ve o zaman tam cümle terimi de devreye giriyor.
+- İki model öznitelikte başabaş; ham Re-ID'de İngilizce CLIP belirgin üstün (Rank-1 %19.4 vs %13.0).
+  Bu yüzden **İngilizce CLIP varsayılan** kaldı ve bölgesel vektör + LDA onun üzerine kuruldu; çok dilli
+  model `CLIP_MODEL=mclip` ile açılıyor (onun için bölgesel probe ve LDA eğitilmedi).
+- Son sistemde tam cümle teriminin ağırlığı eğitim bölümünde **0** seçildi: katkı vermiyor.
 - "Daha büyük / daha yeni model" otomatik olarak daha iyi değildir; karar **aynı protokolle ölçerek** verilir.
 
 ---
@@ -276,8 +282,20 @@ raporlama için bakıldı.
 
 **S: Çok dilli CLIP'i neden varsayılan yapmadınız?**
 C: İkisini aynı protokolle ölçtük. Öznitelik aramasında başabaşlar (mAP 0.599 / 0.607), ama
-görüntüden kimlik ayırt etmede (Re-ID) İngilizce CLIP %19.4, çok dilli %13.0 Rank-1 aldı.
-Tam cümle terimi de Market'te kayda değer kazanç getirmedi. Çok dilli model seçenek olarak duruyor.
+görüntüden kimlik ayırt etmede (ham Re-ID) İngilizce CLIP %19.4, çok dilli %13.0 Rank-1 aldı.
+Tam cümle terimi de kayda değer kazanç getirmedi. Bölgesel vektör ve LDA İngilizce model üzerine kuruldu
+(son sistem mAP 0.651, Re-ID Rank-1 %71.1). Çok dilli model seçenek olarak duruyor.
+
+**S: Re-ID için neden derin bir ağ eğitmediniz?**
+C: Disk ve donanım kısıtı vardı; önce ucuz ve açıklanabilir yolu ölçtük. Dondurulmuş CLIP vektörleri
+üzerine LDA ile tek doğrusal izdüşüm, Rank-1'i %19.4'ten %71.1'e çıkardı. OSNet gibi derin ağlar %90+ alır;
+bu, gelecek çalışma olarak duruyor.
+
+**S: Klasik ön işleme (MOG2, Gray World + CLAHE) gerçekten işe yarıyor mu?**
+C: Bilinen doğru cevaplı demoda ölçülebilir katkıları çıkmadı: kişiler sürekli yürüdüğünden MOG2'nin atacağı
+boş kare azdı (%2.2), renk sabitliği de hedefin sırasını değiştirmedi. Önceki "%29.8 kare elendi" sonucu yapay
+videolarda ve ısınma etkisi ayrılmadan ölçülmüştü; geçersiz saydık. MOG2'nin yararı boş sahne oranına bağlı;
+uzun, boş güvenlik kayıtlarında ölçmek gelecek çalışma.
 
 **S: Market-1501 sabit kesitler; sistem videoda nasıl çalışıyor?**
 C: Videoda YOLO+ByteTrack aynı tip kesitleri üretiyor; Market da gerçek kamera kesitlerinden
@@ -288,11 +306,13 @@ oluşur. Ayrıca `data/street_cameras` üzerinde uçtan uca çalıştırdık (B�
 ## 7. Sınırlılıklar (tezde mutlaka yaz)
 - Çok uzak kameralarda (kişi < 80 px) YOLO çantayı zoom ile de kaçırabiliyor.
 - Market-1501 etiket sözlüğünde olmayan renkler (örn. turuncu üst) için yalnızca sıfır-atış CLIP var.
-- Kameralar arası Re-ID zayıf (Rank-1 %19.4); CLIP kimlik ayırt etmek için eğitilmedi.
+- Kameralar arası Re-ID LDA ile Rank-1 %71.1; derin Re-ID ağlarının (%90+) gerisinde.
+- Gece IR kamerasında hedef bulunsa da renk doğrulanamadığı için rotaya alınmayabilir (demoda kapsama 2/3).
+- MOG2 ve renk sabitliğinin katkısı demoda ölçülemedi.
 - Yaş etiketi Market'te çok dengesiz (%85 tek sınıf); yaş için probe eğitilmedi, sıfır-atış kullanılıyor.
 - Gece IR görüntüde renk bilgisi yok; kıyafet tipi/saç/şapka/çanta/cinsiyet/Re-ID çalışır.
 - Ayakkabı ve şapka rengi için eğitim etiketi yok; yalnızca sıfır-atış CLIP (düşük ağırlık).
-- Alt giyim rengi hâlâ en zayıf öznitelik (%61.7).
+- Alt giyim rengi hâlâ en zayıf öznitelik (%66.1).
 - Değerlendirme Türkçe tarifleri otomatik ürettiğimiz şablonlarla yapıldı; serbest insan tarifleriyle
   kapsamlı bir kullanıcı çalışması yapılmadı.
 
@@ -301,7 +321,7 @@ oluşur. Ayrıca `data/street_cameras` üzerinde uçtan uca çalıştırdık (B�
 ## 8. Çalıştırma
 
 ```bash
-# Testler (15 adet)
+# Testler (22 adet)
 python3 -m unittest discover -s tests -v
 
 # Linear probe eğitimi (~6 dk, çoğu CLIP kodlama; vektörler output/cache'e kaydedilir)
@@ -309,6 +329,10 @@ python3 src/train/train_clip_probe.py
 
 # Market-1501 değerlendirmesi (~15 dk ilk sefer, sonra önbellekten ~5 dk)
 python3 src/eval/market_benchmark.py
+
+# Uçtan uca demo (bilinen doğru cevapla) ve ablasyon (~1-2 dk)
+python3 src/eval/demo_check.py
+python3 src/eval/ablation_benchmark.py
 
 # Aynısı çok dilli CLIP ile (önce probe'ları o model için eğit)
 CLIP_MODEL=mclip python3 src/train/train_clip_probe.py

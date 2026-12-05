@@ -2,16 +2,17 @@
 
 Çoklu güvenlik kamerası kayıtlarında kayıp kişileri **doğal dil tarifi** (*"uzun saçlı, kısa kollu beyaz tişörtlü, siyah etekli kadın"*) ve/veya **referans fotoğraf** üzerinden arayan, zaman aralıklarını (`başlangıç_sn – bitiş_sn`) ve kameralar arası olası rotayı çıkaran görüntü işleme projesi.
 
-## Sonuçlar (Market-1501, gerçek etiketler — ayrıntı: `docs/OGRENME_REHBERI.md`)
+## Sonuçlar (Market-1501, gerçek etiketler — ayrıntı: `docs/PROJE_RAPORU.md`)
 | Ölçüm | Sonuç |
 |---|---|
-| Zengin Türkçe tarifle arama (750 sorgu: renk + alt giyim tipi + kol + saç + şapka + çanta + cinsiyet) | mAP **0.599**, Rank-1 **%76.9**, Rank-5 **%91.3** |
-| Üst / alt renk doğruluğu (probe + HSV) | %76.9 / %61.7 |
-| Alt giyim tipi / saç boyu / cinsiyet | %85.3 / %85.2 / %90.6 |
+| Zengin Türkçe tarifle arama (750 sorgu: renk + alt giyim tipi + kol + saç + şapka + çanta + cinsiyet) | mAP **0.651**, Rank-1 **%78.3**, Rank-5 **%96.4** |
+| Kameralar arası Re-ID (bölgesel CLIP + LDA izdüşümü) | Rank-1 **%71.1**, Rank-5 %86.9, mAP 0.487 (ham CLIP: %19.4 / 0.058) |
+| Üst / alt renk doğruluğu | %78.0 / %66.1 |
+| Alt giyim tipi / saç boyu / cinsiyet (dengeli doğruluk) | %88.6 / %85.4 / %91.5 |
 | Şapka / kol boyu (dengeli doğruluk) | %86.5 / %83.9 |
-| Kameralar arası Re-ID Rank-1 (CLIP) | %19.4 |
+| Uçtan uca demo (3 kamera, bilinen doğru cevap) | kamerada ilk sıra 2/3 (tarif), 3/3 (tarif + foto); rotadaki adımların 2/2'si doğru |
 
-Varsayılan model İngilizce CLIP ViT-B/32. Çok dilli CLIP (Türkçe tam cümle eşleştirme) `CLIP_MODEL=mclip` ile açılır; karşılaştırma `docs/PROJE_ANLATIMI.md` Aşama 18'de.
+Varsayılan model İngilizce CLIP ViT-B/32. Çok dilli CLIP `CLIP_MODEL=mclip` ile açılır (bölgesel vektör ve LDA bu model için eğitilmedi).
 
 ## Mimari Katmanlar
 1. **Klasik Görüntü İşleme Ön Katmanı (`src/preprocessing/`)**
@@ -25,13 +26,13 @@ Varsayılan model İngilizce CLIP ViT-B/32. Çok dilli CLIP (Türkçe tam cümle
    - Türkçe/İngilizce doğal dil sorgu ayrıştırıcısı (`query_parser.py`): renkler, alt giyim tipi, kol boyu, saç, şapka, ayakkabı, çanta, cinsiyet.
    - CLIP öznitelik başlıkları + Market-1501 ile eğitilmiş linear probe'lar (`clip_attributes.py`).
    - HSV + CIELAB bölge renk analizi (`color_analyzer.py`).
-   - Çoklu şerit HSV/gradyan + CNN destekli görsel Re-ID (`reid_embedder.py`).
-4. **Çoklu Kamera Arama ve Ablasyon (`src/search/`, `src/eval/`)**
-   - Kameralar arası Re-ID yayılımı, kronolojik hareket rotası ve ablasyon deneyleri.
+4. **Çoklu Kamera Arama ve Değerlendirme (`src/search/`, `src/eval/`)**
+   - Öğrenilmiş Re-ID (LDA izdüşümü, kalibre benzerlik), kameralar arası yayılım, kronolojik rota.
+   - Market-1501 değerlendirmesi, bilinen doğru cevaplı demo kontrolü ve ablasyon.
 
 ## Kurulum ve Çalıştırma
 ```bash
-# 1. Demo kamera videolarını üret
+# 1. Demo kamera videolarını üret (Market-1501 kişilerinden, ground_truth.json ile)
 python3 scripts/generate_demo_videos.py
 
 # 2. Birim testlerini çalıştır
@@ -40,6 +41,7 @@ python3 -m unittest discover -s tests -v
 # 3. CLIP linear probe eğitimi + Market-1501 değerlendirmesi
 python3 src/train/train_clip_probe.py
 python3 src/eval/market_benchmark.py
+python3 src/eval/demo_check.py        # uçtan uca demo, bilinen doğru cevapla
 
 # 4. Web arayüzünü başlat
 streamlit run app.py

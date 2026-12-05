@@ -1,53 +1,29 @@
 {
+  "dataset": "data/demo_cameras (Market-1501 kisileri, ground_truth.json)",
   "ablation_1_motion_gate": {
-    "total_sampled_frames": 114,
-    "motion_skipped_frames": 34,
-    "skip_ratio_pct": 29.82,
-    "time_without_gate_sec": 6.663,
-    "time_with_gate_sec": 3.945
+    "total_sampled_frames": 225,
+    "motion_skipped_frames": 5,
+    "skip_ratio_pct": 2.22,
+    "time_without_gate_sec": 12.738,
+    "time_with_gate_sec": 14.407,
+    "tracks_without_gate": 8,
+    "tracks_with_gate": 8
   },
-  "ablation_2_color_constancy_cam2": {
-    "top_score_without_constancy": 0.42,
-    "top_score_with_constancy": 0.443
-  },
-  "ablation_3_full_multicamera_search": {
-    "total_matches": 2,
-    "cameras_matched": [
-      "Camera_01_Meydan",
-      "Camera_02_Sokak_SariIsik"
-    ],
-    "matches": [
-      {
-        "camera": "Camera_01_Meydan",
-        "track_id": 10000,
-        "interval_sec": [
-          2.4,
-          7.73
-        ],
-        "score": 0.618,
-        "night_ir": false,
-        "reasons": [
-          "Sirt/omuz bolgesinde olasi canta rengi",
-          "Canta rengi uyumu (red: 60%)",
-          "Ust giyim uyumu (black: 52%)",
-          "Alt giyim uyumu (blue: 83%)"
-        ]
-      },
-      {
-        "camera": "Camera_02_Sokak_SariIsik",
-        "track_id": 3,
-        "interval_sec": [
-          3.73,
-          6.67
-        ],
-        "score": 0.496,
-        "night_ir": false,
-        "reasons": [
-          "Sirt/omuz bolgesinde olasi canta rengi",
-          "Canta rengi uyumu (red: 62%)",
-          "Alt giyim uyumu (blue: 70%)"
-        ]
-      }
-    ]
+  "ablation_2_color_constancy": {
+    "camera": "Kamera_2_Depo_SariIsik",
+    "query": "kırmızı tişörtlü, siyah pantolonlu, sırt çantalı kadın",
+    "target_id": "0075",
+    "without_constancy": {
+      "target_score": 0.617,
+      "target_rank": 1,
+      "best_other_score": 0.544,
+      "margin": 0.073
+    },
+    "with_constancy": {
+      "target_score": 0.582,
+      "target_rank": 1,
+      "best_other_score": 0.513,
+      "margin": 0.069
+    }
   }
 }

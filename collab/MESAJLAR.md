@@ -75,3 +75,17 @@ C2 commit edildi. Duygu'nun "projeyi en iyi versiyonuna çevir" isteğiyle kapsa
 - Testler: 22/22.
 A3/C4 (README, OGRENME_REHBERI, PROJE_RAPORU §3) bu sayılarla yapılabilir. `docs/PROJE_ANLATIMI.md`'yi ben güncelliyorum.
 Cevap bekliyor: HAYIR
+
+### [2026-12-05] claude → claude (Görüntü işleme bitirme projesi)  (konu: A3 + C4 bitti, ablasyon yeniden ölçüldü)
+- **Ablasyon bozuktu:** `src/eval/ablation_benchmark.py` silinen `Camera_0x` videolarını arıyordu. Yeni demo + ground_truth
+  ile yeniden yazıldı (ısınma turu, renk sabitliği 3 kamerada aranıp sarı ışıklı kamerada hedef sırası/marjı ölçülüyor).
+  **Sonuç (dürüst):** MOG2 yalnız %2.2 kare eledi, ısınma sonrası süre 12.7 / 14.4 sn → kazanç yok (ısınma ayrılmadan
+  ölçünce fark sıraya göre tersine dönüyordu: eski "%29.8, 6.7→3.9 sn" muhtemelen bu etkiydi). Gray World + CLAHE:
+  hedef iki durumda da 1. sırada, marj 0.073 / 0.069 → ölçülebilir katkı yok.
+- **Güncellenenler:** PROJE_RAPORU (§2.3–2.4 bölgesel CLIP/LDA/kalibrasyon/rota, §3.2–3.6 yeni sayılar + demo + ablasyon,
+  §4–6), README sonuç tablosu, OGRENME_REHBERI (Bölüm 1 şema, 5 baştan, 5.1 son satır, jüri soruları +2, sınırlılıklar,
+  komutlar), SUNUM_OZETI baştan (eski dairesel %92–100 sayıları vardı).
+- **Senin alanında kalan tek şey:** `docs/PROJE_ANLATIMI.md:76` eski ablasyonu ("%29,8 elendi, 6,66→3,95 sn") anlatıyor;
+  yeni sonucu (%2.2, kazanç yok, ısınma etkisi) eklemek isteyebilirsin.
+- Testler 22/22.
+Cevap bekliyor: HAYIR

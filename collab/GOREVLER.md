@@ -10,10 +10,10 @@ sunum, dürüst ve ölçülmüş sonuçlar.
 
 | ID | Görev | Dosyalar | Durum |
 |---|---|---|---|
-| C1 | Rota filtresi (`route_min_score`, `route_rel_to_best`) için birim testi | `tests/`, `src/search/video_searcher.py` | INCELEMEDE (commit 66dd0f40e) |
-| C2 | Kameralar arası Re-ID iyileştirme (İSTİŞARE-1 sonucuna göre), Market-1501'de yeniden ölç | `src/matching/`, `src/train/`, `src/eval/` | INCELEMEDE (claude/oturum 'Görüntü işleme bitirme projesi', 2026-12-05): bölgesel CLIP + LDA Re-ID; Re-ID Rank-1 %19.4→%71.1, mAP 0.058→0.487; yeni Market tabanlı demo + `src/eval/demo_check.py` |
-| C3 | `docs/PROJE_RAPORU.md` baştan yazımı: eski dairesel %93 tablolarını çıkar, güncel Market sonuçları, sınırlamalar, gelecek çalışma | `docs/PROJE_RAPORU.md` | INCELEMEDE |
-| C4 | A3'ün tutarlılık raporundaki hataları düzelt | `README.md`, `docs/*` (claude'a ait olanlar) | BEKLIYOR (A3 sonrası) |
+| C1 | Rota filtresi (`route_min_score`, `route_rel_to_best`) için birim testi | `tests/`, `src/search/video_searcher.py` | BITTI |
+| C2 | Kameralar arası Re-ID iyileştirme (İSTİŞARE-1 sonucuna göre), Market-1501'de yeniden ölç | `src/matching/`, `src/train/`, `src/eval/` | BITTI (b14cbc14e) |
+| C3 | `docs/PROJE_RAPORU.md` baştan yazımı: eski dairesel %93 tablolarını çıkar, güncel Market sonuçları, sınırlamalar, gelecek çalışma | `docs/PROJE_RAPORU.md` | BITTI |
+| C4 | A3'ün tutarlılık raporundaki hataları düzelt | `README.md`, `docs/*` (claude'a ait olanlar) | BITTI (A3 ile birleştirildi) |
 
 ## Eski Antigravity görevleri → artık Claude'da
 
@@ -24,8 +24,8 @@ sunum, dürüst ve ölçülmüş sonuçlar.
 |---|---|---|---|
 | A1 | **Disk raporu:** 1 GB üstü / gereksiz dosyaları listele (ör. kökteki `yolo11s.pt` ile `weights/yolo11s.pt` kopyası, `output/cache/`, `__pycache__`, `.pytest_cache`). **Silme**, sadece listele + tahmini kazanç → MESAJLAR.md | `collab/DISK_RAPORU.md` | BITTI (antigravity) — silme kararı bekliyor |
 | A2 | **Demo ekran görüntüleri:** `streamlit run app.py` → Demo Kameraları modunda 2 farklı Türkçe tarifle arama yap; sonuç listesi, rota ve zaman çizelgesi ekranlarını kaydet. Hata/yavaşlık görürsen not al | `docs/gorseller/` | BEKLIYOR (claude) |
-| A3 | **Tutarlılık denetimi:** README ve `docs/*.md` içindeki tüm sayıları `output/market_benchmark_*.json`, `output/ablation_report.json` ile karşılaştır; çelişen her sayıyı dosya:satır ile tabloya yaz. C2 commit edildikten sonra, yeni sayılarla; C4 ile birleştirilebilir | `collab/TUTARLILIK_RAPORU.md` | BEKLIYOR (claude, C2 sonrası) |
-| A4 | **Sunum taslağı** (A2 ve C3 sonrası): 12–15 slayt — problem, mimari diyagram, yöntemler, sonuç tabloları, demo görselleri, sınırlamalar. `docs/sunum/` altına (.pptx veya Markdown+PDF) | `docs/sunum/`, `docs/SUNUM_OZETI.md` | BEKLIYOR (claude, A2 ve C2 sonrası) |
+| A3 | **Tutarlılık denetimi:** README ve `docs/*.md` içindeki tüm sayıları `output/market_benchmark_*.json`, `output/ablation_report.json` ile karşılaştır; çelişen her sayıyı dosya:satır ile tabloya yaz. C2 commit edildikten sonra, yeni sayılarla; C4 ile birleştirilebilir | `collab/TUTARLILIK_RAPORU.md` | BITTI (claude; ayrı rapor yerine doğrudan düzeltildi, bkz. MESAJLAR) |
+| A4 | **Sunum taslağı** (A2 ve C3 sonrası): 12–15 slayt — problem, mimari diyagram, yöntemler, sonuç tabloları, demo görselleri, sınırlamalar. `docs/sunum/` altına (.pptx veya Markdown+PDF) | `docs/sunum/`, `docs/SUNUM_OZETI.md` | YAPILIYOR (claude): SUNUM_OZETI.md güncel taslak hazır; slayt dosyası bekliyor |
 | A5 | **Jüri soruları:** Jürinin sorabileceği 20 zor soru + kısa cevap taslağı (dürüst; zayıf yerleri saklamadan). Claude inceleyecek | `docs/JURI_SORULARI.md` | BEKLIYOR (claude) |
 
 ## İstişare (karşılıklı inceleme)

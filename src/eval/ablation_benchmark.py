@@ -1,106 +1,94 @@
-"""Ablation benchmark evaluating Motion Gate, Color Constancy, and Multi-Attribute+ReID."""
+"""Ablasyon: MOG2 hareket kapisi ve renk sabitligi (Gray World + CLAHE) acik/kapali.
+
+Market-1501 kisilerinden uretilen 3 kamerali demo (data/demo_cameras, dogru cevap
+ground_truth.json'da) uzerinde olculur:
+  1. Hareket kapisi: atlanan kare orani ve indeksleme suresi.
+  2. Renk sabitligi (sari isikli kamera): hedef kisinin skoru, sirasi ve en guclu
+     yanlis adaya karsi farki (marj). Marj > 0 ise hedef o kamerada ilk sirada.
+
+Calistirma: python3 src/eval/ablation_benchmark.py
+Uctan uca arama/rota dogrulugu icin: python3 src/eval/demo_check.py
+"""
 
 from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from scripts.generate_demo_videos import generate_demo_suite
 from src.config import DEMO_DIR, OUTPUT_DIR, PipelineConfig
+from src.eval.demo_check import who_is
 from src.search.video_searcher import MultiCameraSearcher, VideoSource
+
+SODIUM_LIGHT = "sodium"
+
+
+def _target_stats(report, cam_name: str, people: List[dict], target: str) -> Dict[str, object]:
+    ms = [m for m in report.matches if m.camera_name == cam_name]
+    ranked: List[Tuple[str, float]] = [(who_is(m, people), m.total_score) for m in ms]
+    t_scores = [s for p, s in ranked if p == target]
+    o_scores = [s for p, s in ranked if p != target]
+    t = max(t_scores, default=0.0)
+    rank = 1 + sum(s > t for _, s in ranked) if t_scores else None
+    return {
+        "target_score": round(t, 3),
+        "target_rank": rank,
+        "best_other_score": round(max(o_scores, default=0.0), 3),
+        "margin": round(t - max(o_scores, default=0.0), 3),
+    }
 
 
 def run_ablation_suite() -> Dict[str, object]:
-    """Run controlled ablations on the 3-camera demo benchmark."""
-    if not (DEMO_DIR / "Camera_01_Meydan_Gunduz.mp4").exists():
-        generate_demo_suite(DEMO_DIR)
+    gt = json.loads((DEMO_DIR / "ground_truth.json").read_text(encoding="utf-8"))
+    target, query = gt["target_id"], gt["target_description"]
+    cams = sorted(gt["cameras"].items(), key=lambda kv: kv[1]["order"])
+    base = datetime(2026, 12, 5, 14, 0)
+    sources = [VideoSource(str(DEMO_DIR / f"{n}.mp4"), n, base + timedelta(minutes=10 * c["order"])) for n, c in cams]
 
-    cam1 = DEMO_DIR / "Camera_01_Meydan_Gunduz.mp4"
-    cam2 = DEMO_DIR / "Camera_02_Sokak_SariIsik.mp4"
-    cam3 = DEMO_DIR / "Camera_03_Istasyon_GeceIR.mp4"
-    sources = [
-        VideoSource(str(cam1), "Camera_01_Meydan"),
-        VideoSource(str(cam2), "Camera_02_Sokak_SariIsik"),
-        VideoSource(str(cam3), "Camera_03_Istasyon_GeceIR"),
-    ]
+    # 1. Hareket kapisi. Once bir isinma turu: ilk calisan model yukleme/derleme suresini
+    # ustlenir, yoksa sure farki kapidan degil siradan gelir (olculdu: sira degisince fark tersine donuyor).
+    MultiCameraSearcher(PipelineConfig()).index_videos(sources[:1])
+    s_on = MultiCameraSearcher(PipelineConfig(motion_gate_enabled=True))
+    idx_on, st_on = s_on.index_videos(sources)
+    s_off = MultiCameraSearcher(PipelineConfig(motion_gate_enabled=False))
+    idx_off, st_off = s_off.index_videos(sources)
+    sampled = sum(s.sampled_frames for s in st_on)
+    skipped = sum(s.motion_skipped_frames for s in st_on)
 
-    # 1. Motion Gate Ablation (OFF vs ON)
-    cfg_no_gate = PipelineConfig(motion_gate_enabled=False, color_constancy_enabled=True, sample_fps=4.0)
-    searcher_no_gate = MultiCameraSearcher(cfg_no_gate)
-    _, stats_no_gate = searcher_no_gate.index_videos(sources)
-
-    cfg_gate = PipelineConfig(motion_gate_enabled=True, color_constancy_enabled=True, sample_fps=4.0)
-    searcher_gate = MultiCameraSearcher(cfg_gate)
-    indexed_gate, stats_gate = searcher_gate.index_videos(sources)
-
-    # 2. Color Constancy Ablation on warm-lit Camera 2 (OFF vs ON)
-    cfg_no_cc = PipelineConfig(motion_gate_enabled=True, color_constancy_enabled=False, sample_fps=4.0)
-    searcher_no_cc = MultiCameraSearcher(cfg_no_cc)
-    indexed_no_cc, stats_no_cc = searcher_no_cc.index_videos([sources[1]])
-    rep_no_cc = searcher_no_cc.search(
-        indexed_no_cc, stats_no_cc, query_text="kırmızı sırt çantalı, siyah ceketli kişi", min_score=0.0
-    )
-
-    rep_with_cc = searcher_gate.search(
-        [item for item in indexed_gate if item[0].camera_name == "Camera_02_Sokak_SariIsik"],
-        [stats_gate[1]],
-        query_text="kırmızı sırt çantalı, siyah ceketli kişi",
-        min_score=0.0,
-    )
-
-    # 3. Multi-Attribute + Cross-Camera Re-ID across all 3 cameras
-    rep_full = searcher_gate.search(
-        indexed_gate,
-        stats_gate,
-        query_text="kırmızı sırt çantalı, siyah ceketli, mavi pantolonlu kişi",
-        min_score=0.35,
-        cross_camera_reid_propagation=True,
-    )
-
-    total_sampled = sum(s.sampled_frames for s in stats_gate)
-    total_skipped = sum(s.motion_skipped_frames for s in stats_gate)
-    time_no_gate = sum(s.processing_seconds for s in stats_no_gate)
-    time_gate = sum(s.processing_seconds for s in stats_gate)
+    # 2. Renk sabitligi: 3 kameranin hepsi indekslenip aranir (gercek kullanimdaki gibi),
+    # yalniz sari (sodyum) isikli kameradaki hedef sonucu raporlanir.
+    cc_name, cc_cam = next((n, c) for n, c in cams if c.get("light") == SODIUM_LIGHT)
+    cc: Dict[str, object] = {"camera": cc_name, "query": query, "target_id": target}
+    for label, enabled in (("without_constancy", False), ("with_constancy", True)):
+        if enabled:
+            s, idx, st = s_on, idx_on, st_on
+        else:
+            s = MultiCameraSearcher(PipelineConfig(color_constancy_enabled=False))
+            idx, st = s.index_videos(sources)
+        rep = s.search(idx, st, query, min_score=0.0)
+        cc[label] = _target_stats(rep, cc_name, cc_cam["people"], target)
 
     results = {
+        "dataset": "data/demo_cameras (Market-1501 kisileri, ground_truth.json)",
         "ablation_1_motion_gate": {
-            "total_sampled_frames": total_sampled,
-            "motion_skipped_frames": total_skipped,
-            "skip_ratio_pct": round((total_skipped / max(1, total_sampled)) * 100.0, 2),
-            "time_without_gate_sec": round(time_no_gate, 3),
-            "time_with_gate_sec": round(time_gate, 3),
+            "total_sampled_frames": sampled,
+            "motion_skipped_frames": skipped,
+            "skip_ratio_pct": round(100.0 * skipped / max(1, sampled), 2),
+            "time_without_gate_sec": round(sum(s.processing_seconds for s in st_off), 3),
+            "time_with_gate_sec": round(sum(s.processing_seconds for s in st_on), 3),
+            "tracks_without_gate": len(idx_off),
+            "tracks_with_gate": len(idx_on),
         },
-        "ablation_2_color_constancy_cam2": {
-            "top_score_without_constancy": round(rep_no_cc.matches[0].total_score, 3) if rep_no_cc.matches else 0.0,
-            "top_score_with_constancy": round(rep_with_cc.matches[0].total_score, 3) if rep_with_cc.matches else 0.0,
-        },
-        "ablation_3_full_multicamera_search": {
-            "total_matches": len(rep_full.matches),
-            "cameras_matched": sorted({m.camera_name for m in rep_full.matches}),
-            "matches": [
-                {
-                    "camera": m.camera_name,
-                    "track_id": m.track_id,
-                    "interval_sec": [round(m.start_sec, 2), round(m.end_sec, 2)],
-                    "score": round(m.total_score, 3),
-                    "night_ir": m.is_night_ir,
-                    "reasons": m.reasons,
-                }
-                for m in rep_full.matches
-            ],
-        },
+        "ablation_2_color_constancy": cc,
     }
-
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_file = OUTPUT_DIR / "ablation_report.json"
-    out_file.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+    (OUTPUT_DIR / "ablation_report.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     return results
 
 
 if __name__ == "__main__":
-    summary = run_ablation_suite()
-    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    print(json.dumps(run_ablation_suite(), indent=2, ensure_ascii=False))
