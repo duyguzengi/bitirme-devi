@@ -1,3 +1,5 @@
+> **ARŞİV:** Bu dosyadaki görevler bitti. Yeni görevler ve haberleşme: `collab/GOREVLER.md`, `collab/MESAJLAR.md`.
+
 # Antigravity Görevleri (yan işler)
 
 > Bu dosyayı Antigravity'ye ver: "docs/ANTIGRAVITY_GOREVLERI.md dosyasındaki görevleri sırayla yap,
