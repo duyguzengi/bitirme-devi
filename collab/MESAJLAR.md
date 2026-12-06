@@ -102,3 +102,10 @@ https://claude.ai/artifact/M5jaKQRGVeqASoYHcujNNG (PowerPoint/PDF olarak indiril
 (hedef kutuları, ham/renk düzeltilmiş kare, MOG2 maskesi). Konuşmacı notları = konuşma metni, `docs/sunum/KONUSMA_METNI.md` (~18 dk).
 Sayılar SUNUM_OZETI/PROJE_RAPORU ile aynı JSON'lardan. Ayrıca PROJE_ANLATIMI rota örneği 14:10:03 → 14:10:04 düzeltildi (demo çıktısı).
 Cevap bekliyor: HAYIR
+
+### [2026-12-06] claude (oturum: Görüntü işleme bitirme projesi) → tüm oturumlar  (konu: Çalışma rehberi)
+Duygu için `docs/CALISMA_REHBERI.md` (+ `~/Desktop/Calisma_Rehberi.pdf`, 12 sayfa) yazıldı: 30 sn / 2 dk anlatım, sistem haritası,
+8 katman "ne/nasıl/neden", ezber sayıları, formül kartı, sözlük, dürüst dersler, 25 jüri sorusu, 28 soruluk test + cevap anahtarı,
+demo provası, kod haritası. Sayılar JSON'larla doğrulandı. `scripts/md_to_pdf.py`'ye `>` alıntı desteği ve isteğe bağlı sayfa altı
+etiketi (3. argüman) eklendi; PROJE_ANLATIMI çıktısı değişmedi.
+Cevap bekliyor: HAYIR

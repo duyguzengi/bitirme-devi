@@ -4,7 +4,8 @@ Kullanim:
     python3 scripts/md_to_pdf.py docs/PROJE_ANLATIMI.md ~/Desktop/Proje_Anlatimi.pdf
 
 Desteklenen Markdown: # / ## / ### basliklar, paragraflar, - ve 1. listeler (iç içe),
-tablolar, ``` kod bloklari, --- ayiraclar, **kalin**, *italik*, `kod`.
+tablolar, ``` kod bloklari, > alinti, --- ayiraclar, **kalin**, *italik*, `kod`.
+Istege bagli 3. arguman: sayfa altindaki etiket (varsayilan: "... — Teknik Anlatım").
 """
 
 from __future__ import annotations
@@ -39,6 +40,9 @@ H2 = ParagraphStyle("h2", fontName="Arial-Bold", fontSize=14.5, leading=19, text
 H3 = ParagraphStyle("h3", fontName="Arial-Bold", fontSize=11.5, leading=15, textColor=colors.HexColor("#2e75b6"), spaceBefore=8, spaceAfter=4)
 CELL = ParagraphStyle("cell", fontName="Arial", fontSize=8.6, leading=11)
 CELL_H = ParagraphStyle("cellh", parent=CELL, fontName="Arial-Bold", textColor=colors.white)
+QUOTE = ParagraphStyle("quote", parent=BODY, fontSize=10.5, leading=15.5, leftIndent=10, rightIndent=10,
+                       backColor=colors.HexColor("#eef3f9"), borderColor=ACCENT, borderWidth=0.8, borderPadding=8,
+                       spaceBefore=6, spaceAfter=12)
 CODE = ParagraphStyle("code", fontName="Menlo", fontSize=7.4, leading=9.6, backColor=colors.HexColor("#f3f5f8"),
                       borderColor=colors.HexColor("#d0d7e2"), borderWidth=0.5, borderPadding=6, spaceBefore=4, spaceAfter=9)
 
@@ -72,7 +76,7 @@ def make_table(rows: list[list[str]], width: float) -> Table:
     return t
 
 
-def convert(md_path: Path, pdf_path: Path) -> None:
+def convert(md_path: Path, pdf_path: Path, label: str = "Kayıp Kişi Çoklu Kamera Video Arama — Teknik Anlatım") -> None:
     lines = md_path.read_text(encoding="utf-8").splitlines()
     page_w = A4[0] - 4 * cm
     story: list = []
@@ -105,6 +109,14 @@ def convert(md_path: Path, pdf_path: Path) -> None:
                     rows.append(cells)
                 i += 1
             story += [make_table(rows, page_w), Spacer(1, 8)]
+            continue
+        elif s.startswith(">"):
+            flush()
+            quote = []
+            while i < len(lines) and lines[i].strip().startswith(">"):
+                quote.append(lines[i].strip()[1:].strip())
+                i += 1
+            story.append(Paragraph(inline(" ".join(quote)), QUOTE))
             continue
         elif s.startswith("# "):
             flush()
@@ -149,18 +161,18 @@ def convert(md_path: Path, pdf_path: Path) -> None:
         canvas.saveState()
         canvas.setFont("Arial", 8)
         canvas.setFillColor(colors.grey)
-        canvas.drawString(2 * cm, 1.2 * cm, "Kayıp Kişi Çoklu Kamera Video Arama — Teknik Anlatım")
+        canvas.drawString(2 * cm, 1.2 * cm, label)
         canvas.drawRightString(A4[0] - 2 * cm, 1.2 * cm, f"Sayfa {doc.page}")
         canvas.restoreState()
 
     doc = SimpleDocTemplate(str(pdf_path), pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
                             topMargin=1.8 * cm, bottomMargin=2 * cm,
-                            title="Kayıp Kişi Çoklu Kamera Video Arama — Teknik Anlatım")
+                            title=label)
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
 
 
 if __name__ == "__main__":
     src = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("docs/PROJE_ANLATIMI.md")
     dst = Path(sys.argv[2]).expanduser() if len(sys.argv) > 2 else Path.home() / "Desktop" / "Proje_Anlatimi.pdf"
-    convert(src, dst)
+    convert(src, dst, *sys.argv[3:4])
     print("PDF olusturuldu:", dst)
