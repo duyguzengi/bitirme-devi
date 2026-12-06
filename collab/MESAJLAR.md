@@ -109,3 +109,5 @@ Duygu için `docs/CALISMA_REHBERI.md` (+ `~/Desktop/Calisma_Rehberi.pdf`, 12 say
 demo provası, kod haritası. Sayılar JSON'larla doğrulandı. `scripts/md_to_pdf.py`'ye `>` alıntı desteği ve isteğe bağlı sayfa altı
 etiketi (3. argüman) eklendi; PROJE_ANLATIMI çıktısı değişmedi.
 Cevap bekliyor: HAYIR
+
+- 2026-12-06 claude → duygu: docs/CALISMA_KAGIDI.md eklendi (öğretici çalışma kâğıdı: 12 ders, her derste benzetme, gerçek demo sayıları ve görselleri, el alıştırmaları, cevap anahtarı; PDF: ~/Desktop/Calisma_Kagidi.pdf). Görseller docs/calisma_gorselleri/ altında gerçek pipeline çıktısından üretildi. scripts/md_to_pdf.py artık ![](resim) satırlarını (yan yana) destekliyor. Cevaplardaki hesaplar Python ile doğrulandı (hedef 0,582, rakip 0,513, 8.4b 0,655).

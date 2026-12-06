@@ -4,7 +4,8 @@ Kullanim:
     python3 scripts/md_to_pdf.py docs/PROJE_ANLATIMI.md ~/Desktop/Proje_Anlatimi.pdf
 
 Desteklenen Markdown: # / ## / ### basliklar, paragraflar, - ve 1. listeler (iç içe),
-tablolar, ``` kod bloklari, > alinti, --- ayiraclar, **kalin**, *italik*, `kod`.
+tablolar, ``` kod bloklari, > alinti, --- ayiraclar, **kalin**, *italik*, `kod`,
+![aciklama](resim.jpg) resimler (ayni satirdaki birden fazla resim yan yana dizilir).
 Istege bagli 3. arguman: sayfa altindaki etiket (varsayilan: "... — Teknik Anlatım").
 """
 
@@ -22,7 +23,7 @@ from reportlab.lib.units import cm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
-    HRFlowable, KeepTogether, PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle,
+    HRFlowable, Image, KeepTogether, PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
 SUP = "/System/Library/Fonts/Supplemental/"
@@ -76,6 +77,27 @@ def make_table(rows: list[list[str]], width: float) -> Table:
     return t
 
 
+IMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
+CAPTION = ParagraphStyle("caption", parent=BODY, fontSize=8.6, leading=11, alignment=TA_CENTER, textColor=colors.HexColor("#4a5568"))
+
+
+def image_row(line: str, base: Path, width: float) -> Table:
+    """Bir satirdaki resimleri (alt yazilariyla) esit genislikte yan yana diz."""
+    items = IMG_RE.findall(line)
+    gap = 0.4 * cm
+    col_w = (width - gap * (len(items) - 1)) / len(items)
+    max_h = 7.5 * cm if len(items) > 1 else 9 * cm
+    cells = []
+    for caption, rel in items:
+        img = Image(str((base / rel).resolve()))
+        scale = min(col_w / img.imageWidth, max_h / img.imageHeight)
+        img.drawWidth, img.drawHeight = img.imageWidth * scale, img.imageHeight * scale
+        cells.append([img, Paragraph(inline(caption), CAPTION)])
+    t = Table([cells], colWidths=[col_w + (gap if i < len(items) - 1 else 0) for i in range(len(items))])
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "BOTTOM"), ("ALIGN", (0, 0), (-1, -1), "CENTER")]))
+    return t
+
+
 def convert(md_path: Path, pdf_path: Path, label: str = "Kayıp Kişi Çoklu Kamera Video Arama — Teknik Anlatım") -> None:
     lines = md_path.read_text(encoding="utf-8").splitlines()
     page_w = A4[0] - 4 * cm
@@ -110,6 +132,9 @@ def convert(md_path: Path, pdf_path: Path, label: str = "Kayıp Kişi Çoklu Kam
                 i += 1
             story += [make_table(rows, page_w), Spacer(1, 8)]
             continue
+        elif IMG_RE.match(s):
+            flush()
+            story += [image_row(s, md_path.parent, page_w), Spacer(1, 8)]
         elif s.startswith(">"):
             flush()
             quote = []
